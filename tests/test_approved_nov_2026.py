@@ -464,3 +464,11 @@ def test_sources_section_is_removed_from_text_when_sources_are_off():
     assert "#Tag1" in out and "IMAGE_ALT_TEXT: a city" in out
     assert strip_sources_section("Our sources of energy are changing.") == "Our sources of energy are changing."
     assert "https://" not in strip_sources_section("Post\n\nSOURCES:\nA: https://a.org")
+
+
+def test_sources_section_is_removed_however_the_heading_is_written():
+    from agent_module.standing_instructions import strip_sources_section
+
+    for heading in ("Sources", "**SOURCES**", "Sources:", "## Sources", "SOURCES USED:"):
+        out = strip_sources_section(f"Post body\n\n#Tag\n\n{heading}\nA: https://a.org")
+        assert out == "Post body\n\n#Tag", heading

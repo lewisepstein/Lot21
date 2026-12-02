@@ -493,22 +493,27 @@ def fetch_live_web_data(search_client, model_id, query):
     Research step: grounded Gemini call that returns a current-data fact
     sheet, plus the web sources it cited. Shared by Lot21 AI and Free Form AI.
     """
-    resp = search_client.models.generate_content(
-        model=model_id,
-        contents=RagModule._research_prompt(query),
-        config=types.GenerateContentConfig(
-            tools=[types.Tool(google_search=types.GoogleSearch())],
-            temperature=0.5,
-            max_output_tokens=2048,
-        ),
-    )
-    gm = (
-        resp.candidates[0].grounding_metadata
-        if getattr(resp, "candidates", None)
-        else None
-    )
-    searches = getattr(gm, "web_search_queries", None) or []
-    print(f"Live web research ran {len(searches)} searches")
+    # Google sometimes answers from memory without searching, which leaves no
+    # sources to show: ask once more when that happens.
+    for attempt in range(2):
+        resp = search_client.models.generate_content(
+            model=model_id,
+            contents=RagModule._research_prompt(query),
+            config=types.GenerateContentConfig(
+                tools=[types.Tool(google_search=types.GoogleSearch())],
+                temperature=0.5,
+                max_output_tokens=2048,
+            ),
+        )
+        gm = (
+            resp.candidates[0].grounding_metadata
+            if getattr(resp, "candidates", None)
+            else None
+        )
+        searches = getattr(gm, "web_search_queries", None) or []
+        print(f"Live web research ran {len(searches)} searches")
+        if getattr(gm, "grounding_chunks", None):
+            break
 
     web_sources = []
     seen = set()

@@ -151,7 +151,8 @@ def content_preferences_block(user_id: Optional[int]) -> str:
 
 
 _SOURCES_SECTION_RE = re.compile(
-    r"(?ms)^[ \t]*SOURCES:?[ \t]*\n.*?(?=^[ \t]*-{5,}|^[ \t]*IMAGE_ALT_TEXT|\Z)"
+    r"(?msi)^[ \t]*[*#_ ]*sources?(?: used| and references)?:?[*_ ]*[ \t]*\n"
+    r".*?(?=^[ \t]*-{5,}|^[ \t]*IMAGE_ALT_TEXT|\Z)"
 )
 
 
