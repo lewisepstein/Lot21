@@ -431,3 +431,36 @@ def test_only_readable_image_types_are_kept_for_follow_ups(monkeypatch):
 def test_images_tick_box_is_hidden():
     page = (TEMPLATES / "agent.htm").read_text()
     assert 'style="display: none;">\n                <div class="checkbox-group">\n                    <input type="checkbox" class="form-checkbox" id="includeImages"' in page
+
+
+# ---------- QA feedback, 2 Dec ----------
+
+def test_plain_new_scene_does_not_inherit_earlier_image_prompts():
+    # OV-04 and image carry-over: a one-off "aerial view of ..." is not a rule
+    from rag_module.image_prompts import build_image_prompt, detect_visual_mode
+
+    history = [
+        {"prompt": "Overhead view of a warehouse with solar panels on the roof", "response": ""},
+        {"prompt": "Aerial view of a housing estate beside a canal", "response": ""},
+    ]
+    assert detect_visual_mode("A street market at dusk", history) == "photo"
+    assert "canal" not in build_image_prompt("A street market at dusk", "", "photo", history)
+    # Pointing back still carries the earlier prompts
+    assert detect_visual_mode("Provide another image of a rooftop farm", history) == "aerial"
+    assert "canal" in build_image_prompt("Same view but at night", "", "aerial", history)
+    # A rule stated once still applies to a plain new scene
+    rule = [{"prompt": "Images must be taken directly overhead, no words.", "response": ""}]
+    assert detect_visual_mode("A street market at dusk", rule) == "aerial"
+    assert "directly overhead" in build_image_prompt("A street market at dusk", "", "aerial", rule)
+
+
+def test_sources_section_is_removed_from_text_when_sources_are_off():
+    # CP-19: the social post format prints its own SOURCES section
+    from agent_module.standing_instructions import strip_sources_section
+
+    post = "Hook\n\n#Tag1 #Tag2\n\nSOURCES\n\nA: https://a.org\nB: https://b.org\n\nIMAGE_ALT_TEXT: a city"
+    out = strip_sources_section(post)
+    assert "https://" not in out and "SOURCES" not in out
+    assert "#Tag1" in out and "IMAGE_ALT_TEXT: a city" in out
+    assert strip_sources_section("Our sources of energy are changing.") == "Our sources of energy are changing."
+    assert "https://" not in strip_sources_section("Post\n\nSOURCES:\nA: https://a.org")

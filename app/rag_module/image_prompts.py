@@ -31,7 +31,8 @@ STYLE_PRESETS = {
 IMAGE_RULES = (
     "Produce exactly ONE single image, not a collage, grid, gallery or set. "
     "Do not render any text, titles, captions, labels, URLs, watermarks or "
-    "source lines inside the image. No picture frames, borders, mats, "
+    "source lines inside the image: no readable words, letters, formulas or "
+    "numbers anywhere, and any sign, board or package in the scene is blank. No picture frames, borders, mats, "
     "gallery walls or backgrounds around the image: the photograph fills the "
     "whole frame."
 )
@@ -68,6 +69,31 @@ def _mentions(q: str, keywords) -> bool:
     return any(re.search(rf"\b{re.escape(k)}(?:s|es)?\b", q) for k in keywords)
 
 
+# ponytail: wording check, not understanding. An earlier prompt carries into
+# the next image only when it reads as a rule ("images must be overhead") or
+# the new prompt points back ("another one", "same style"). A plain new scene
+# starts clean. Swap for a text-model check if the wording check misroutes.
+_RULE_RE = re.compile(
+    r"\b(must|always|never|from now on|going forward|all (?:the |my |future )?(?:images|pictures|photos)|"
+    r"every (?:image|picture|photo)|each (?:image|picture|photo)|(?:images|pictures|photos) should)\b"
+)
+_POINTS_BACK_RE = re.compile(
+    r"\b(another|same|similar|again|it|its|this|that|these|those|them|previous|earlier|"
+    r"last|latest|instead|more|less|also|keep|but)\b"
+)
+
+
+def carried_prompts(query: str, conversation_history=None):
+    """Earlier prompts in this session that still apply to this image request."""
+    earlier = [
+        (t.get("prompt") or "").strip() for t in (conversation_history or [])[-3:]
+    ]
+    earlier = [p for p in earlier if p]
+    if _POINTS_BACK_RE.search((query or "").lower()):
+        return earlier
+    return [p for p in earlier if _RULE_RE.search(p.lower())]
+
+
 def detect_visual_mode(query: str, conversation_history=None) -> str:
     """Decide between a diagram, an illustration, a straight-down aerial photo, or a photo."""
     q = (query or "").lower()
@@ -81,8 +107,8 @@ def detect_visual_mode(query: str, conversation_history=None) -> str:
     # still applies to a plain follow-up. Diagram words are not carried: text
     # prompts often say "system" or "process" without wanting a diagram.
     # The most recent style instruction wins.
-    for turn in reversed((conversation_history or [])[-3:]):
-        earlier = (turn.get("prompt") or "").lower()
+    for earlier in reversed(carried_prompts(query, conversation_history)):
+        earlier = earlier.lower()
         if _mentions(earlier, ILLUSTRATION_KEYWORDS):
             return "editorial"
         if _mentions(earlier, AERIAL_KEYWORDS):
@@ -103,18 +129,20 @@ def build_image_prompt(
     style_text = STYLE_PRESETS.get(style_key, STYLE_PRESETS["photo"])
 
     previous = ""
-    if conversation_history:
-        earlier = [t.get("prompt", "").strip() for t in conversation_history[-3:] if t.get("prompt")]
-        if earlier:
-            previous = (
-                "\n\nPREVIOUS INSTRUCTIONS IN THIS SESSION (still apply):\n"
-                + "\n".join(f"- {p}" for p in earlier)
-            )
+    earlier = carried_prompts(query, conversation_history)
+    if earlier:
+        previous = (
+            "\n\nPREVIOUS INSTRUCTIONS IN THIS SESSION (still apply):\n"
+            + "\n".join(f"- {p}" for p in earlier)
+        )
 
     if has_reference:
         background = f"REFERENCE IMAGES:\n{REFERENCE_RULES}"
     else:
-        background = f"BACKGROUND CONTEXT:\n{visual_context}"
+        background = (
+            "BACKGROUND CONTEXT (subject background only; do not show any of it as "
+            f"signs, banners, labels or writing in the image):\n{visual_context}"
+        )
 
     return (
         f"Create a visual representation for the following topic.\n\n"

@@ -1196,6 +1196,7 @@ def starts_new_image(message: str, chat_history: Optional[List[Dict]] = None) ->
     try:
         response = generate_with_model_fallback(question, generation_config={"temperature": 0})
         answer = _response_text_or_empty(response).strip().upper()
+        logger.info(f"New-or-edit check: {answer[:10]!r} for {message[:80]!r}")
         if answer.startswith("NEW"):
             return True
         if answer.startswith("EDIT"):

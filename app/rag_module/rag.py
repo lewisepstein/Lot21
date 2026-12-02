@@ -7,6 +7,7 @@ from datetime import datetime
 from functools import lru_cache
 
 import google.generativeai as genai
+import requests
 from dotenv import load_dotenv
 from google import genai as genai_new
 from google.genai import types
@@ -17,6 +18,7 @@ from weaviate_module.weaviate_utils import load_data_with_tracking
 
 from agent_module.standing_instructions import (
     get_content_preferences,
+    strip_sources_section,
     standing_instructions_block,
 )
 from rag_module.case_study_prompts import build_project_case_study_prompt
@@ -474,6 +476,18 @@ def is_contentless_edit_command(query: str) -> bool:
     return all(w in _EDIT_VERBS or w in _EDIT_FILLERS for w in words)
 
 
+def _final_url(uri: str) -> str:
+    """
+    Google returns each web source as a long temporary redirect link. Follow it
+    once to get the real page address; keep the redirect link if that fails.
+    """
+    try:
+        resp = requests.head(uri, allow_redirects=False, timeout=4)
+        return resp.headers.get("Location") or uri
+    except Exception:
+        return uri
+
+
 def fetch_live_web_data(search_client, model_id, query):
     """
     Research step: grounded Gemini call that returns a current-data fact
@@ -510,6 +524,10 @@ def fetch_live_web_data(search_client, model_id, query):
         if key not in seen:
             seen.add(key)
             web_sources.append({"title": f"Web: {title}", "url": uri})
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for source, url in zip(web_sources, pool.map(_final_url, [s["url"] for s in web_sources])):
+            source["url"] = url
 
     live_text = RagModule._strip_unverified_urls((resp.text or "").strip())
     return live_text, web_sources
@@ -1175,7 +1193,8 @@ class RagModule:
         # The user's saved content preferences and standing instructions apply
         # to every text prompt
         prompt += standing_instructions_block(user_id)
-        if not get_content_preferences(user_id)["include_sources"]:
+        hide_sources = not get_content_preferences(user_id)["include_sources"]
+        if hide_sources:
             sources = []
 
         telemetry.add_text_cost(prompt)
@@ -1236,6 +1255,8 @@ class RagModule:
             telemetry.mark("llm_empty_response")
             print("AI returned an empty response; substituting UNREACHABLE_TEXT")
             response_text = UNREACHABLE_TEXT
+        elif hide_sources:
+            response_text = strip_sources_section(response_text)
 
         response_length = len(response_text)
         print(f"\n{'=' * 80}")

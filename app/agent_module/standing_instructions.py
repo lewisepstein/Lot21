@@ -3,6 +3,7 @@ Standing instructions: rules a user saves once (Settings > Content Style)
 that Lottie applies to every text prompt in Lot21 AI and Free Form AI.
 """
 import json
+import re
 from typing import Any, Dict, Optional
 
 from service_utils.db_utils.pg_db import PostgresDB
@@ -60,6 +61,7 @@ LENGTHS = {
     "long": "600-1000 words",
     "detailed": "1000 words or more",
 }
+MAX_WORDS = {"short": 300, "medium": 600, "long": 1000}
 DEFAULT_PREFERENCES: Dict[str, Any] = {
     "writing_tones": [],
     "target_audience": "",
@@ -114,21 +116,48 @@ def content_preferences_block(user_id: Optional[int]) -> str:
     if prefs["target_audience"] in AUDIENCES:
         lines.append(f"- Target audience: write for {AUDIENCES[prefs['target_audience']]}.")
     if prefs["content_length"] in LENGTHS:
+        limit = MAX_WORDS.get(prefs["content_length"])
         lines.append(
-            f"- Length: aim for {LENGTHS[prefs['content_length']]} for articles, posts and "
-            "other written pieces. Short answers, lists and fixed formats keep their natural length."
+            f"- Length: {LENGTHS[prefs['content_length']]} in total. "
+            + (
+                f"Hard limit: the whole response, with its headings and any footer, must "
+                f"not go over {limit} words. "
+                if limit
+                else ""
+            )
+            + "Where a structure is required above, keep its headings and write as little "
+            "or as much under each one as the total allows"
+            + (
+                " (one sentence only under each heading). "
+                if prefs["content_length"] == "short"
+                else ". "
+            )
+            + "This replaces any instruction above about how many "
+            "paragraphs to write or how much detail to keep. A direct answer to a short "
+            "question keeps its natural length."
         )
     if not prefs["include_sources"]:
         lines.append(
-            "- Sources: do not add source citations or a sources list, even where "
-            "the format would normally include them."
+            "- Sources: do not add source citations, source links or a SOURCES section. "
+            "This replaces any instruction above that makes sources mandatory."
         )
     if not lines:
         return ""
     return (
-        "\n\nCONTENT PREFERENCES (saved by the user; apply them unless the current "
-        "request or the required format of this content says otherwise):\n" + "\n".join(lines)
+        "\n\nCONTENT PREFERENCES (saved by the user; they take priority over the "
+        "format instructions above. Only the user's current request can override them):\n"
+        + "\n".join(lines)
     )
+
+
+_SOURCES_SECTION_RE = re.compile(
+    r"(?ms)^[ \t]*SOURCES:?[ \t]*\n.*?(?=^[ \t]*-{5,}|^[ \t]*IMAGE_ALT_TEXT|\Z)"
+)
+
+
+def strip_sources_section(text: str) -> str:
+    """Remove a "SOURCES" section the model wrote into the text anyway."""
+    return _SOURCES_SECTION_RE.sub("", text or "").rstrip()
 
 
 def standing_instructions_block(user_id: Optional[int]) -> str:
