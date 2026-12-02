@@ -2,7 +2,9 @@
 
 import base64
 import io
+import json
 import os
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
@@ -15,7 +17,10 @@ import PyPDF2
 from dotenv import load_dotenv
 from google import genai as genai_new
 from google.genai import types
-from agent_module.standing_instructions import standing_instructions_block
+from agent_module.standing_instructions import (
+    get_content_preferences,
+    standing_instructions_block,
+)
 from service_utils.db_utils.pg_db import PostgresDB
 from service_utils.helpers import convert_datetime_to_formatted_string
 from service_utils.log_management import get_logger
@@ -1109,8 +1114,100 @@ def detect_content_with_image_request(message: str) -> bool:
     return False
 
 
+IMAGE_LIMIT_TEXT = (
+    "The image service has reached its usage limit right now. Please try again later."
+)
+
+
+class ImageLimitError(Exception):
+    """The image service refused the request for quota or spending-cap reasons (HTTP 429)."""
+
+
+def _raise_if_limit(e: Exception) -> None:
+    if getattr(e, "code", None) == 429 or "RESOURCE_EXHAUSTED" in str(e):
+        raise ImageLimitError(str(e)) from e
+
+
+# Attached images kept for follow-up prompts: the formats the image model reads
+EDITABLE_IMAGE_TYPES = ("image/png", "image/jpeg", "image/webp", "image/heic", "image/heif")
+
+IMAGE_FAILED_TEXT = (
+    "Sorry, I couldn't create that image. Please try again or reword your prompt."
+)
+
+_IMAGE_NOUN = (
+    r"(image|picture|photo|photograph|illustration|graphic|diagram|drawing|infographic|visual)"
+)
+_NEW_IMAGE_RE = re.compile(
+    rf"\b(new|another|different|fresh|separate|unrelated)\s+(\w+\s+)?{_IMAGE_NOUN}\b"
+    r"|\bfrom scratch\b|\bstart (over|fresh|again)\b"
+)
+_NEW_SUBJECT_RE = re.compile(
+    r"^(please\s+)?(create|generate|make|draw|design|produce|render|paint|sketch|illustrate)\b"
+    rf".*?\b{_IMAGE_NOUN}\s+(of|showing|depicting|about)\b"
+)
+_REFERS_TO_EARLIER_RE = re.compile(
+    r"\b(this|that|same|current|previous|previously|recent|last|latest|earlier|above|"
+    r"attached|original|existing)\b"
+)
+
+
+def wants_new_image(message: str) -> bool:
+    """
+    In Image mode a prompt works on the project's latest image unless it asks
+    for a new one: "create a new image", "start from scratch", or a plain
+    "Create an image of ..." that does not point back at an earlier image.
+    """
+    m = (message or "").lower().strip()
+    if _NEW_IMAGE_RE.search(m):
+        return True
+    return bool(_NEW_SUBJECT_RE.search(m)) and not _REFERS_TO_EARLIER_RE.search(m)
+
+
+def starts_new_image(message: str, chat_history: Optional[List[Dict]] = None) -> bool:
+    """
+    The project already has an image: is this prompt asking for an unrelated
+    new image (True) or for a change to the existing one (False)? The text
+    model decides from the prompt and the prompts before it; the wording check
+    above is the fallback when the model gives no clear answer.
+    """
+    earlier = [
+        str(m.get("content") or "")[:300]
+        for m in (chat_history or [])
+        if m.get("role") == "USER" and not str(m.get("content") or "").startswith("data:")
+    ][-3:]
+    question = (
+        "A chat project already contains an image. With the output set to Image, "
+        "the user has sent a new prompt. Decide what the user wants:\n"
+        "EDIT = change the existing image: adjust, restyle, recolour, crop, add "
+        "something to it, remove something from it, show it differently, or refer "
+        "to it in any way (this image, the same image, the most recent image, the "
+        "attached image, reload the image). A prompt that only names a change or "
+        "an effect is EDIT, even if it uses words like new, another or different "
+        "for something inside the picture.\n"
+        "NEW = a separate image of its own subject that does not build on the "
+        "existing one, for example a prompt that asks to create an image of "
+        "something or simply describes a different scene.\n"
+        "If you cannot tell, answer EDIT.\n\n"
+        + ("Earlier prompts in this project, oldest first:\n"
+           + "\n".join(f"- {e}" for e in earlier) + "\n\n" if earlier else "")
+        + f"New prompt: {message}\n\nAnswer with one word: EDIT or NEW."
+    )
+    try:
+        response = generate_with_model_fallback(question, generation_config={"temperature": 0})
+        answer = _response_text_or_empty(response).strip().upper()
+        if answer.startswith("NEW"):
+            return True
+        if answer.startswith("EDIT"):
+            return False
+        logger.warning(f"New-or-edit check gave no clear answer: {answer[:40]!r}")
+    except Exception as e:
+        logger.warning(f"New-or-edit check failed, using the wording check: {e}")
+    return wants_new_image(message)
+
+
 def find_last_generated_image(chat_history: Optional[List[Dict]]) -> Optional[str]:
-    """Find the most recent AI-generated image from chat history.
+    """Find the most recent image in the chat: one Lottie made or one the user attached.
     Returns the base64 data URL string if found, None otherwise.
     Searches in reverse order (most recent first).
     """
@@ -1119,6 +1216,18 @@ def find_last_generated_image(chat_history: Optional[List[Dict]]) -> Optional[st
 
     for msg in reversed(chat_history):
         role = msg.get("role", "USER")
+        attachments = msg.get("attachments", "")
+        if role == "USER":
+            # Uploaded files are kept as a JSON list; images carry a data URL
+            if attachments and str(attachments).lstrip().startswith("["):
+                try:
+                    for item in json.loads(attachments):
+                        if str(item.get("data") or "").startswith("data:image/"):
+                            logger.info("Found last image in a user attachment")
+                            return item["data"]
+                except (ValueError, AttributeError, TypeError):
+                    pass
+            continue
         if role != "ASSISTANT":
             continue
 
@@ -1126,7 +1235,6 @@ def find_last_generated_image(chat_history: Optional[List[Dict]]) -> Optional[st
         if hasattr(content_type, "value"):
             content_type = content_type.value
         content = msg.get("content", "")
-        attachments = msg.get("attachments", "")
 
         # IMAGE type: data URL stored in content field
         if (
@@ -1202,6 +1310,7 @@ def edit_image(prompt: str, image_data: bytes, mime_type: str) -> Optional[str]:
 
     except Exception as e:
         logger.error(f"Error editing image: {str(e)}", exc_info=True)
+        _raise_if_limit(e)
         return None
 
 
@@ -1453,6 +1562,7 @@ def generate_image(prompt: str, context: Optional[str] = None) -> Optional[str]:
 
     except Exception as e:
         logger.error(f"Error generating image: {str(e)}", exc_info=True)
+        _raise_if_limit(e)
         return None
 
 
@@ -1673,6 +1783,23 @@ def get_chat_history(
     except Exception as e:
         logger.error(f"Error retrieving chat history: {str(e)}", exc_info=True)
         raise
+
+
+def delete_chat_message(message_id: int, user_id: int) -> bool:
+    """Soft delete one chat message. False if it is not in one of the user's projects."""
+    db = PostgresDB()
+    rows = db.read(
+        "freeform_chat",
+        conditions={"id": message_id, "deleted_on": None},
+        columns=["project_id"],
+        limit=1,
+    )
+    project = get_project_by_id(rows[0]["project_id"]) if rows else None
+    if not project or project.get("created_by") != user_id:
+        return False
+    db.update("freeform_chat", {"deleted_on": datetime.now()}, {"id": message_id})
+    logger.info(f"Deleted chat message {message_id}")
+    return True
 
 
 # ============= AI INTEGRATION =============
@@ -2096,11 +2223,13 @@ def generate_ai_response(
     attachments: Optional[List[Dict]] = None,
     mode: Optional[str] = None,
     standing_instructions: str = "",
+    include_sources: bool = True,
 ) -> Tuple[str, Optional[str], str]:
     """
     Generate AI response using Gemini.
     Returns tuple of (response_text, image_base64, content_type)
-    content_type is one of: "TEXT", "IMAGE", "MULTIMODAL"
+    content_type is one of: "TEXT", "IMAGE", "MULTIMODAL", or "ERROR" when the
+    text is an error message rather than an answer
 
     mode is the user's output selector: "text" (never an image), "image",
     "text_and_image", or None to decide from the message wording.
@@ -2127,13 +2256,15 @@ def generate_ai_response(
         # Cap guards against huge pasted-document dumps being treated as edits, but must be
         # high enough to allow multi-point correction prompts (e.g. "make these corrections: 1)... 2)...").
         is_short_enough_for_edit = len(user_message.strip()) <= 1000
-        edits_previous_image = (
-            wants_image
-            and not has_image_attachments
-            and is_short_enough_for_edit
-            and detect_image_edit_request(user_message)
-            and find_last_generated_image(chat_history) is not None
-        )
+        # Image modes work on the project's most recent image (made by Lottie
+        # or attached earlier) whatever the wording, unless the prompt asks
+        # for a new image or brings its own files.
+        previous_image = None
+        if wants_image and not has_attachments:
+            previous_image = find_last_generated_image(chat_history)
+            if previous_image and starts_new_image(user_message, chat_history):
+                previous_image = None
+        edits_previous_image = previous_image is not None
 
         def wants_text_with_image():
             if mode is None:
@@ -2189,7 +2320,7 @@ def generate_ai_response(
                 return (
                     "Image generation is not configured. Please contact administrator.",
                     None,
-                    "TEXT",
+                    "ERROR",
                 )
 
             # Extract text from any attached documents (PPT, PDF, DOCX, etc.)
@@ -2239,6 +2370,10 @@ def generate_ai_response(
                 logger.info("Returning image-only response")
                 return ("", image_b64, "IMAGE")
             else:
+                if wants_image:
+                    # Image was asked for explicitly: say so in one line, never
+                    # substitute a written description or a web search.
+                    return (IMAGE_FAILED_TEXT, None, "ERROR")
                 logger.warning(
                     "Image generation returned None — falling through to text generation"
                 )
@@ -2258,7 +2393,7 @@ def generate_ai_response(
                 return (
                     "Image editing is not configured. Please contact administrator.",
                     None,
-                    "TEXT",
+                    "ERROR",
                 )
 
             # Get the first image attachment
@@ -2319,8 +2454,10 @@ def generate_ai_response(
                         return (
                             "I'm sorry, I couldn't edit the image. Please try again with a different instruction.",
                             None,
-                            "TEXT",
+                            "ERROR",
                         )
+                except ImageLimitError:
+                    raise
                 except Exception as e:
                     logger.error(
                         f"Error in image editing flow: {str(e)}", exc_info=True
@@ -2328,18 +2465,20 @@ def generate_ai_response(
                     return (
                         f"I encountered an error while editing the image. Please try again.",
                         None,
-                        "TEXT",
+                        "ERROR",
                     )
 
         # If user wants to edit a previously generated image (no attachment, but edit request + image in history)
-        if (
-            mode != "text"
+        if edits_previous_image or (
+            mode is None
             and not has_image_attachments
             and is_short_enough_for_edit
             and detect_image_edit_request(user_message)
         ):
             logger.info("=== IMAGE EDIT FROM HISTORY PATH ===")
-            last_image_data_url = find_last_generated_image(chat_history)
+            last_image_data_url = previous_image or find_last_generated_image(
+                chat_history
+            )
 
             if last_image_data_url:
                 if not image_client:
@@ -2349,7 +2488,7 @@ def generate_ai_response(
                     return (
                         "Image editing is not configured. Please contact administrator.",
                         None,
-                        "TEXT",
+                        "ERROR",
                     )
 
                 try:
@@ -2387,8 +2526,10 @@ def generate_ai_response(
                         return (
                             "I'm sorry, I couldn't edit the image. Please try again with a different instruction.",
                             None,
-                            "TEXT",
+                            "ERROR",
                         )
+                except ImageLimitError:
+                    raise
                 except Exception as e:
                     logger.error(
                         f"Error in image editing from history: {str(e)}", exc_info=True
@@ -2396,19 +2537,23 @@ def generate_ai_response(
                     return (
                         "I encountered an error while editing the image. Please try again.",
                         None,
-                        "TEXT",
+                        "ERROR",
                     )
             else:
                 logger.info(
                     "User requested image edit but no previous image found in history"
                 )
 
+        # Image modes never fall back to a text reply or a web search
+        if wants_image:
+            return (IMAGE_FAILED_TEXT, None, "ERROR")
+
         # Otherwise, generate text response
         if not GEMINI_API_KEY:
             return (
                 "AI service is not configured. Please contact administrator.",
                 None,
-                "TEXT",
+                "ERROR",
             )
 
         # Build conversation history for context (filter out base64 image data to avoid token overflow)
@@ -2638,19 +2783,21 @@ Write naturally with proper paragraphs, line breaks, and use bullet/numbered lis
         ai_response = clean_markdown_formatting(ai_response)
         logger.info("Cleaned markdown formatting from AI response")
 
-        if web_sources:
+        if web_sources and include_sources:
             ai_response += "\n\nSources:\n" + "\n".join(
                 f"- {s['title']}: {s['url']}" for s in web_sources
             )
 
         return (ai_response, None, "TEXT")
 
+    except ImageLimitError:
+        return (IMAGE_LIMIT_TEXT, None, "ERROR")
     except Exception as e:
         logger.error(f"Error generating AI response: {str(e)}", exc_info=True)
         return (
             f"I encountered an error while processing your request. Please try again. Error: {str(e)}",
             None,
-            "TEXT",
+            "ERROR",
         )
 
 
@@ -2667,21 +2814,20 @@ def chat_completion(
     Returns tuple of (user_message_dict, ai_response_dict)
     """
     try:
-        # Serialize attachments for database storage (without base64 data)
-        import json
-
+        # Serialize attachments for database storage. Documents keep only their
+        # details; images also keep their data so follow-up prompts can work on
+        # them without re-attaching.
+        # ponytail: image data lives in the chat row like generated images do; move both to S3 if rows get heavy
         attachments_json = None
         if attachments:
-            attachments_json = json.dumps(
-                [
-                    {
-                        "name": att.name if hasattr(att, "name") else att.get("name"),
-                        "type": att.type if hasattr(att, "type") else att.get("type"),
-                        "size": att.size if hasattr(att, "size") else att.get("size"),
-                    }
-                    for att in attachments
-                ]
-            )
+            stored = []
+            for att in attachments:
+                get = (lambda k: getattr(att, k, None)) if hasattr(att, "type") else att.get
+                item = {"name": get("name"), "type": get("type"), "size": get("size")}
+                if item["type"] in EDITABLE_IMAGE_TYPES and get("data"):
+                    item["data"] = f"data:{item['type']};base64,{get('data')}"
+                stored.append(item)
+            attachments_json = json.dumps(stored)
 
         # Save user message
         user_msg = save_chat_message(
@@ -2706,10 +2852,24 @@ def chat_completion(
             attachments,
             mode=mode,
             standing_instructions=standing_instructions_block(user_id),
+            include_sources=get_content_preferences(user_id)["include_sources"],
         )
         logger.info(
             f"Generated response - content_type: {content_type}, has_image_url: {image_url is not None}"
         )
+
+        # An error message is shown once but not kept in the project: it is
+        # not an answer, so it gets no download buttons and no place in history.
+        if content_type == "ERROR":
+            return user_msg, {
+                "id": None,
+                "project_id": project_id,
+                "role": "ASSISTANT",
+                "content": ai_response_text,
+                "content_type": "TEXT",
+                "attachments": None,
+                "created_on": datetime.now().isoformat(),
+            }
 
         # Save AI response with image if present
         if content_type == "MULTIMODAL" and image_url:

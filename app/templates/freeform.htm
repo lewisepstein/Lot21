@@ -1200,7 +1200,29 @@ function downloadButtonsHtml(messageId) {
             <button class="btn-msg-download" onclick="downloadFreeformMessage(${messageId}, 'pdf', this)" title="Download as PDF"><i class="bi bi-file-earmark-pdf" style="color:#ff9d5c"></i></button>
             <button class="btn-msg-download" onclick="downloadFreeformMessage(${messageId}, 'png', this)" title="Download as PNG"><i class="bi bi-filetype-png" style="color:#4adaba"></i></button>
             <button class="btn-msg-download" onclick="downloadFreeformMessage(${messageId}, 'jpg', this)" title="Download as JPG"><i class="bi bi-filetype-jpg" style="color:#c58bff"></i></button>
+            <button class="btn-msg-download" onclick="deleteFreeformMessage(${messageId}, this)" title="Delete this reply"><i class="bi bi-trash" style="color:#ff512f"></i></button>
         </div>`;
+}
+
+// Delete (reject) one reply from the project
+async function deleteFreeformMessage(messageId, btn) {
+    if (!confirm('Delete this reply from the project? This cannot be undone.')) return;
+    btn.disabled = true;
+    try {
+        const response = await fetch(`/user/freeform/chat/${messageId}`, {
+            method: 'DELETE',
+            headers: { 'Authorization': `Bearer ${localStorage.getItem('access_token')}` }
+        });
+        if (response.ok) {
+            btn.closest('.message').remove();
+            return;
+        }
+        if (handleTokenExpiration(response)) return;
+        alert('Could not delete this reply. Please try again.');
+    } catch (err) {
+        alert('Could not delete this reply. Please try again.');
+    }
+    btn.disabled = false;
 }
 
 async function downloadFreeformMessage(messageId, fileFormat, btn) {
@@ -1289,7 +1311,7 @@ function renderMessages(messages) {
                 ${contentHtml}
                 ${hasImage ? `<div class="message-image" id="img-${msgId}"></div>` : ''}
                 <div class="message-time">${formatDate(msg.created_on)}</div>
-                ${msg.role === 'ASSISTANT' && hasText ? downloadButtonsHtml(msg.id) : ''}
+                ${msg.role === 'ASSISTANT' && (hasText || hasImage) ? downloadButtonsHtml(msg.id) : ''}
             </div>
         `;
 
@@ -1588,7 +1610,7 @@ async function addMessageToChat(msg, withTypingEffect = false) {
                 ${hasText ? `<div class="message-content" id="${uniqueId}"></div>` : ''}
                 ${hasImage ? `<div class="message-image" id="img-${uniqueId}"></div>` : ''}
                 <div class="message-time">${formatDate(msg.created_on)}</div>
-                ${msg.role === 'ASSISTANT' && hasText ? downloadButtonsHtml(msg.id) : ''}
+                ${msg.role === 'ASSISTANT' && (hasText || hasImage) ? downloadButtonsHtml(msg.id) : ''}
             </div>
         `;
 

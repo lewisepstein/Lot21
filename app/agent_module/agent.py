@@ -3,13 +3,15 @@ from fastapi import APIRouter, Request, Depends, HTTPException, Cookie
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from typing import Optional, Dict
+from typing import Optional, Dict, List
 
 from auth_module.auth_utils import verify_token, require_session_auth
 from pydantic import BaseModel
 
 from agent_module.standing_instructions import (
+    get_content_preferences,
     get_standing_instructions,
+    save_content_preferences,
     save_standing_instructions,
 )
 from agent_module.agent_utils import (
@@ -191,70 +193,6 @@ def get_schedule_settings(
         raise HTTPException(status_code=500, detail="Unable to retrieve schedule settings at this time")
 
 
-@router.post("/settings/content")
-async def save_content_settings(
-    request: Request,
-    credentials: HTTPAuthorizationCredentials = Depends(security)
-):
-    """
-    Save content style preferences.
-    """
-    try:
-        # Verify token
-        success, status_code, message, payload = verify_token(credentials.credentials)
-        if not success:
-            logger.warning("Invalid token attempt in save_content_settings")
-            raise HTTPException(status_code=status_code, detail="Authentication failed")
-        
-        # Get request data
-        data = await request.json()
-        
-        # TODO: Implement logic to save content settings to database
-        
-        logger.info("Content preferences saved successfully")
-        return {
-            "success": True,
-            "message": "Content preferences saved successfully"
-        }
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error saving content settings: {str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail="Unable to save content preferences at this time")
-
-
-@router.get("/settings/content")
-def get_content_settings(
-    credentials: HTTPAuthorizationCredentials = Depends(security)
-):
-    """
-    Get current content style preferences.
-    """
-    try:
-        # Verify token
-        success, status_code, message, payload = verify_token(credentials.credentials)
-        if not success:
-            logger.warning("Invalid token attempt in get_content_settings")
-            raise HTTPException(status_code=status_code, detail="Authentication failed")
-        
-        # TODO: Implement logic to retrieve content settings from database
-        
-        return {
-            "writing_tone": "professional",
-            "target_audience": "general",
-            "content_length": "medium",
-            "include_images": True,
-            "include_sources": True
-        }
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error retrieving content settings: {str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail="Unable to retrieve content preferences at this time")
-
-
 class StandingInstructionsRequest(BaseModel):
     instructions: str = ""
 
@@ -264,6 +202,40 @@ def _authenticated_user_id(credentials: HTTPAuthorizationCredentials) -> int:
     if not success or not payload or not payload.get("user_id"):
         raise HTTPException(status_code=status_code if not success else 401, detail="Authentication failed")
     return payload["user_id"]
+
+
+class ContentPreferencesRequest(BaseModel):
+    writing_tones: List[str] = []
+    target_audience: str = ""
+    content_length: str = ""
+    include_images: bool = True
+    include_sources: bool = True
+
+
+@router.post("/settings/content")
+def save_content_settings(
+    body: ContentPreferencesRequest,
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+):
+    """Save the Content Preferences Lottie applies to text in Lot21 AI and Free Form."""
+    user_id = _authenticated_user_id(credentials)
+    try:
+        saved = save_content_preferences(user_id, body.model_dump())
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error(f"Error saving content settings: {str(e)}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Unable to save content preferences at this time")
+    logger.info(f"Content preferences saved for user {user_id}")
+    return {"success": True, "message": "Content preferences saved successfully", **saved}
+
+
+@router.get("/settings/content")
+def get_content_settings(
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+):
+    """The user's saved Content Preferences (defaults when nothing is saved)."""
+    return get_content_preferences(_authenticated_user_id(credentials))
 
 
 @router.get("/settings/standing-instructions")

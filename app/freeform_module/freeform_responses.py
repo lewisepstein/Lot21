@@ -39,7 +39,7 @@ class ChatMessageRequest(BaseModel):
 
 class ChatMessageResponse(BaseModel):
     """Response model for a chat message."""
-    id: int
+    id: Optional[int] = None  # None for an error reply, which is not saved
     project_id: int
     role: str
     content: Optional[str]

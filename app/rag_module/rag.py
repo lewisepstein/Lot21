@@ -15,7 +15,10 @@ from service_utils.db_utils.weaviate_db import WeaviateDB
 from sqlalchemy import text as sql_text
 from weaviate_module.weaviate_utils import load_data_with_tracking
 
-from agent_module.standing_instructions import standing_instructions_block
+from agent_module.standing_instructions import (
+    get_content_preferences,
+    standing_instructions_block,
+)
 from rag_module.case_study_prompts import build_project_case_study_prompt
 from rag_module.definition_prompt import build_definition_prompt
 from rag_module.image_prompts import build_image_prompt, detect_visual_mode
@@ -510,6 +513,22 @@ def fetch_live_web_data(search_client, model_id, query):
 
     live_text = RagModule._strip_unverified_urls((resp.text or "").strip())
     return live_text, web_sources
+
+
+IMAGE_LIMIT_TEXT = (
+    "The image service has reached its usage limit right now. Please try again later."
+)
+
+
+class ImageLimitReached(Exception):
+    """The image service refused the request for quota or spending-cap reasons (HTTP 429)."""
+
+
+def _raise_if_image_limit(e):
+    if isinstance(e, ImageLimitReached):
+        raise e
+    if getattr(e, "code", None) == 429 or "RESOURCE_EXHAUSTED" in str(e):
+        raise ImageLimitReached(str(e)) from e
 
 
 class RagModule:
@@ -1153,8 +1172,11 @@ class RagModule:
             )
             telemetry.mark("exclude_existing")
 
-        # The user's saved standing instructions apply to every text prompt
+        # The user's saved content preferences and standing instructions apply
+        # to every text prompt
         prompt += standing_instructions_block(user_id)
+        if not get_content_preferences(user_id)["include_sources"]:
+            sources = []
 
         telemetry.add_text_cost(prompt)
 
@@ -1249,6 +1271,7 @@ class RagModule:
             return None
         except Exception as e:
             print(f"Image generation error in _generate_image_content: {str(e)}")
+            _raise_if_image_limit(e)
             return None
 
     def generate_visual(
@@ -1268,6 +1291,7 @@ class RagModule:
             context=context,
             style_key=visual_mode,
             conversation_history=conversation_history,
+            has_reference=bool(ref_images_b64),
         )
 
         try:
@@ -1315,6 +1339,7 @@ class RagModule:
         except Exception as e:
             telemetry.mark("image_error")
             print(f"Image generation error: {type(e).__name__}: {str(e)}")
+            _raise_if_image_limit(e)
             return None
 
     # ---------------- ENTRY POINT ----------------
@@ -1355,14 +1380,18 @@ class RagModule:
             }
 
         if image_attachment_mode == "image_only":
-            image = self.generate_visual(
-                prompt=query,
-                context=context,
-                ref_images_b64=image_base_64,
-                conversation_history=conversation_history,
-            )
+            limit_text = ""
+            try:
+                image = self.generate_visual(
+                    prompt=query,
+                    context=context,
+                    ref_images_b64=image_base_64,
+                    conversation_history=conversation_history,
+                )
+            except ImageLimitReached:
+                image, limit_text = None, IMAGE_LIMIT_TEXT
             return {
-                "text": "",
+                "text": limit_text,
                 "images": [image] if image else [],
                 "telemetry": None,
                 "sources": [],
@@ -1407,6 +1436,9 @@ class RagModule:
             image = None
             try:
                 image = futures["image"].result(timeout=IMAGE_MODEL_TIMEOUT_SEC)
+            except ImageLimitReached:
+                # Keep the text; say why there is no image only when there is nothing else to show
+                text = text or IMAGE_LIMIT_TEXT
             except Exception as e:
                 print(f"Error during image generation in image_and_text mode: {str(e)}")
 

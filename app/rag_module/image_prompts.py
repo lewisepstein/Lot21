@@ -10,6 +10,8 @@ STYLE_PRESETS = {
         "Straight-down aerial photograph taken directly overhead (nadir, drone "
         "or satellite view). The camera points vertically at the ground: no "
         "horizon, no perspective, no oblique angle, no eye-level view. "
+        "Like a satellite map: only roofs and the ground are visible, with no "
+        "walls, facades or building sides showing. "
         "Realistic daylight, high resolution, photographic detail."
     ),
     "diagram": (
@@ -32,6 +34,15 @@ IMAGE_RULES = (
     "source lines inside the image. No picture frames, borders, mats, "
     "gallery walls or backgrounds around the image: the photograph fills the "
     "whole frame."
+)
+
+# Added when the user attaches reference images: page text sent as background
+# was being drawn as objects (a fuel pump, bottles, a CO2 badge) that are not
+# in the reference.
+REFERENCE_RULES = (
+    "Base the image on the attached reference image(s) and the topic above "
+    "only. Do not add symbols, icons, signs, logos, badges, labels or objects "
+    "that are not in the reference image or explicitly requested in the topic."
 )
 
 AERIAL_KEYWORDS = (
@@ -79,11 +90,14 @@ def detect_visual_mode(query: str, conversation_history=None) -> str:
     return "photo"
 
 
-def build_image_prompt(query, context, style_key="photo", conversation_history=None):
+def build_image_prompt(
+    query, context, style_key="photo", conversation_history=None, has_reference=False
+):
     """
     Compact, image-optimized prompt: the user's request first, standing
     instructions from earlier prompts in this session, truncated page context,
-    the style preset, and the fixed output rules.
+    the style preset, and the fixed output rules. With reference images the
+    page context is left out and the image must keep to the reference.
     """
     visual_context = (context or "")[:800]
     style_text = STYLE_PRESETS.get(style_key, STYLE_PRESETS["photo"])
@@ -97,11 +111,16 @@ def build_image_prompt(query, context, style_key="photo", conversation_history=N
                 + "\n".join(f"- {p}" for p in earlier)
             )
 
+    if has_reference:
+        background = f"REFERENCE IMAGES:\n{REFERENCE_RULES}"
+    else:
+        background = f"BACKGROUND CONTEXT:\n{visual_context}"
+
     return (
         f"Create a visual representation for the following topic.\n\n"
         f"TOPIC:\n{query}"
         f"{previous}\n\n"
-        f"BACKGROUND CONTEXT:\n{visual_context}\n\n"
+        f"{background}\n\n"
         f"STYLE:\n{style_text}\n\n"
         f"OUTPUT RULES:\n{IMAGE_RULES}"
     )

@@ -23,6 +23,8 @@ class User(Base):
     deleted_on = Column(DateTime(timezone=True), nullable=True)
     # Rules Lottie follows on every text prompt for this user (Settings > Content Style)
     standing_instructions = Column(Text, nullable=True)
+    # Content Preferences as JSON: tones, audience, length, images, sources
+    content_preferences = Column(Text, nullable=True)
     
     def __repr__(self):
         return f"<User(id={self.id}, email='{self.email}', is_active={self.is_active})>"

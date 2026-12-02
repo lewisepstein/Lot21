@@ -15,7 +15,8 @@ from freeform_module.freeform_utils import (
     delete_project,
     save_chat_message,
     get_chat_history,
-    chat_completion
+    chat_completion,
+    delete_chat_message,
 )
 from freeform_module.freeform_responses import (
     ProjectCreateRequest,
@@ -220,6 +221,13 @@ def delete_existing_project(
 
 # ============= CHAT API ROUTES =============
 
+def _require_own_project(project_id: int, payload: dict) -> None:
+    """A chat can hold the user's uploaded images: only the project's owner may read or add to it."""
+    project = get_project_by_id(project_id)
+    if not project or project.get("created_by") != payload.get("user_id"):
+        raise HTTPException(status_code=404, detail="Project not found")
+
+
 @router.get("/projects/{project_id}/chat", response_model=ChatHistoryResponse)
 def get_project_chat_history(
     project_id: int,
@@ -233,6 +241,8 @@ def get_project_chat_history(
         if not success:
             logger.warning(f"Token verification failed: {message}")
             raise HTTPException(status_code=status_code, detail=message)
+
+        _require_own_project(project_id, payload)
 
         # Get chat history
         messages, total = get_chat_history(project_id, limit)
@@ -265,6 +275,8 @@ def send_chat_message(
             logger.warning(f"Token verification failed: {message}")
             raise HTTPException(status_code=status_code, detail=message)
 
+        _require_own_project(chat_request.project_id, payload)
+
         # Process chat completion
         user_msg, ai_msg = chat_completion(
             project_id=chat_request.project_id,
@@ -287,3 +299,22 @@ def send_chat_message(
     except Exception as e:
         logger.error(f"Error in chat completion: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail="Unable to process chat message at this time")
+
+
+@router.delete("/chat/{message_id}")
+def delete_message(
+    message_id: int,
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+):
+    """Delete (reject) one message from one of the user's Free Form projects."""
+    success, status_code, message, payload = verify_token(credentials.credentials)
+    if not success:
+        raise HTTPException(status_code=status_code, detail=message)
+    try:
+        deleted = delete_chat_message(message_id, payload.get("user_id"))
+    except Exception as e:
+        logger.error(f"Error deleting message {message_id}: {str(e)}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Unable to delete message at this time")
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Message not found")
+    return {"message": "Message deleted successfully"}

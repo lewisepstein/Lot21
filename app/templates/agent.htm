@@ -149,22 +149,28 @@
     <div id="contentTab" class="tab-content">
         <div class="settings-section">
             <h2 class="section-title">Content Preferences</h2>
+
+            <div class="upload-info">
+                <i class="bi bi-info-circle"></i>
+                <span>Applied to the text Lottie writes in Lot21 AI and Free Form AI. If a prompt asks for something different, the prompt wins.</span>
+            </div>
             
             <div class="form-group">
-                <label class="form-label">Writing Tone</label>
+                <label class="form-label">Writing Tone (choose one, or combine two)</label>
                 <div class="tone-options">
-                    <div class="tone-option" onclick="selectTone(this, 'professional')">Professional</div>
-                    <div class="tone-option" onclick="selectTone(this, 'casual')">Casual</div>
-                    <div class="tone-option" onclick="selectTone(this, 'technical')">Technical</div>
-                    <div class="tone-option" onclick="selectTone(this, 'friendly')">Friendly</div>
-                    <div class="tone-option" onclick="selectTone(this, 'formal')">Formal</div>
-                    <div class="tone-option" onclick="selectTone(this, 'conversational')">Conversational</div>
+                    <div class="tone-option" data-tone="professional" onclick="selectTone(this, 'professional')">Professional</div>
+                    <div class="tone-option" data-tone="casual" onclick="selectTone(this, 'casual')">Casual</div>
+                    <div class="tone-option" data-tone="technical" onclick="selectTone(this, 'technical')">Technical</div>
+                    <div class="tone-option" data-tone="friendly" onclick="selectTone(this, 'friendly')">Friendly</div>
+                    <div class="tone-option" data-tone="formal" onclick="selectTone(this, 'formal')">Formal</div>
+                    <div class="tone-option" data-tone="conversational" onclick="selectTone(this, 'conversational')">Conversational</div>
                 </div>
             </div>
 
             <div class="form-group">
                 <label class="form-label">Target Audience</label>
                 <select class="form-select" id="targetAudience">
+                    <option value="">No preference</option>
                     <option value="general">General Public</option>
                     <option value="technical">Technical Experts</option>
                     <option value="business">Business Professionals</option>
@@ -176,6 +182,7 @@
             <div class="form-group">
                 <label class="form-label">Content Length</label>
                 <select class="form-select" id="contentLength">
+                    <option value="">No preference</option>
                     <option value="short">Short (100-300 words)</option>
                     <option value="medium">Medium (300-600 words)</option>
                     <option value="long">Long (600-1000 words)</option>
@@ -183,7 +190,8 @@
                 </select>
             </div>
 
-            <div class="form-group">
+            <!-- Hidden: images are chosen per prompt with the Output selector -->
+            <div class="form-group" style="display: none;">
                 <div class="checkbox-group">
                     <input type="checkbox" class="form-checkbox" id="includeImages" checked>
                     <label class="form-label" style="margin: 0;">Include AI-generated images</label>
@@ -535,13 +543,41 @@
 <script>
 
 // Tone selection
-let selectedTone = 'professional';
-function selectTone(element, tone) {
+// Up to two tones can be combined; click a selected tone to remove it
+let selectedTones = [];
+function showSelectedTones() {
     document.querySelectorAll('.tone-option').forEach(opt => {
-        opt.classList.remove('selected');
+        opt.classList.toggle('selected', selectedTones.includes(opt.dataset.tone));
     });
-    element.classList.add('selected');
-    selectedTone = tone;
+}
+function selectTone(element, tone) {
+    if (selectedTones.includes(tone)) {
+        selectedTones = selectedTones.filter(t => t !== tone);
+    } else if (selectedTones.length >= 2) {
+        showAlert('error', 'You can combine up to two tones. Click a selected tone to remove it first.');
+        return;
+    } else {
+        selectedTones.push(tone);
+    }
+    showSelectedTones();
+}
+
+async function loadContentSettings() {
+    try {
+        const response = await fetch('/user/settings/content', {
+            headers: { 'Authorization': `Bearer ${localStorage.getItem('access_token')}` }
+        });
+        if (!response.ok) return;
+        const data = await response.json();
+        selectedTones = data.writing_tones || [];
+        showSelectedTones();
+        document.getElementById('targetAudience').value = data.target_audience || '';
+        document.getElementById('contentLength').value = data.content_length || '';
+        document.getElementById('includeImages').checked = data.include_images !== false;
+        document.getElementById('includeSources').checked = data.include_sources !== false;
+    } catch (error) {
+        console.error('Error loading content preferences:', error);
+    }
 }
 
 // Model selection
@@ -650,7 +686,7 @@ async function saveContentSettings() {
     const token = localStorage.getItem('access_token');
     
     const contentData = {
-        writing_tone: selectedTone,
+        writing_tones: selectedTones,
         target_audience: document.getElementById('targetAudience').value,
         content_length: document.getElementById('contentLength').value,
         include_images: document.getElementById('includeImages').checked,
@@ -825,6 +861,7 @@ document.addEventListener('DOMContentLoaded', async function() {
     // Load training history
     await loadTrainingHistory();
     await loadStandingInstructions();
+    await loadContentSettings();
 });
 
 // Load Training History
