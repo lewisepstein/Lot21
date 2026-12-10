@@ -1,0 +1,50 @@
+{% extends "base.htm" %}
+
+{% block title %}Lottie User Guide{% endblock %}
+
+{% block nav_guide_categories %}{% if section == 'categories' %}active{% endif %}{% endblock %}
+{% block nav_guide_generate %}{% if section == 'generate' %}active{% endif %}{% endblock %}
+{% block nav_guide_configurate %}{% if section == 'configurate' %}active{% endif %}{% endblock %}
+
+{% block page_title %}User Guide: {{ section|capitalize }}{% endblock %}
+{% block page_subtitle %}Best practices, prompt tips and troubleshooting{% endblock %}
+
+{% block extra_styles %}
+.guide { max-width: 980px; color: var(--text-primary); font-size: 14px; line-height: 1.65; }
+.guide-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+.guide-tabs a { padding: 8px 16px; border-radius: 8px; border: 1px solid var(--border-color); color: var(--text-secondary); text-decoration: none; font-weight: 500; }
+.guide-tabs a.active { background: var(--accent-green); border-color: var(--accent-green); color: #0b1a14; }
+.guide-toc { display: flex; gap: 8px 18px; flex-wrap: wrap; margin-bottom: 18px; font-size: 13px; }
+.guide-toc a, .guide a { color: #4a9eda; }
+.guide-card { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 20px 24px; margin-bottom: 18px; scroll-margin-top: 12px; }
+.guide-card h2 { font-size: 18px; margin: 0 0 10px; }
+.guide-card h3 { font-size: 15px; margin: 18px 0 6px; color: var(--accent-green); }
+.guide-card p { margin: 0 0 10px; }
+.guide-card ul, .guide-card ol { margin: 0 0 10px; padding-left: 22px; }
+.guide-card li { margin-bottom: 4px; }
+.guide-card code { background: rgba(255,255,255,0.08); color: var(--text-primary); padding: 1px 6px; border-radius: 4px; font-size: 13px; }
+.guide-table { width: 100%; border-collapse: collapse; margin: 6px 0 12px; font-size: 13px; }
+.guide-table th, .guide-table td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+.guide-table th { color: var(--text-secondary); font-weight: 600; }
+.guide-tip { border-left: 3px solid var(--accent-green); background: rgba(0,208,132,0.08); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 8px 0 12px; }
+.guide-note { border-left: 3px solid #ffc107; background: rgba(255,193,7,0.08); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 8px 0 12px; }
+.guide-table-wrap { overflow-x: auto; }
+{% endblock %}
+
+{% block content %}
+<div class="guide">
+    <div class="guide-tabs">
+        <a href="/user/guide/categories" class="{% if section == 'categories' %}active{% endif %}">Categories</a>
+        <a href="/user/guide/generate" class="{% if section == 'generate' %}active{% endif %}">Generate</a>
+        <a href="/user/guide/configurate" class="{% if section == 'configurate' %}active{% endif %}">Configurate</a>
+    </div>
+
+    {% if section == 'categories' %}
+    {% include "guide_categories.htm" %}
+    {% elif section == 'generate' %}
+    {% include "guide_generate.htm" %}
+    {% else %}
+    {% include "guide_configurate.htm" %}
+    {% endif %}
+</div>
+{% endblock %}

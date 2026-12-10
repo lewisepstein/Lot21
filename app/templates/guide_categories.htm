@@ -1,0 +1,116 @@
+<div class="guide-toc">
+    <a href="#cat-overview">What Categories are</a>
+    <a href="#cat-pages">Working with a category</a>
+    <a href="#cat-formats">What Lottie writes for each category</a>
+    <a href="#cat-practice">Best practices</a>
+    <a href="#cat-trouble">Troubleshooting</a>
+</div>
+
+<div class="guide-card" id="cat-overview">
+    <h2>What Categories are</h2>
+    <p>The <strong>Categories</strong> group in the menu holds the seven kinds of Lot21 content: Understanding, Projects, Resources, Policy, Lots, Newsletter and Social Media. Each category lists the Lot21 pages that belong to it.</p>
+    <p>A category does two jobs:</p>
+    <ul>
+        <li>It is the quickest way to open a page and start writing for it in Lot21 AI.</li>
+        <li>It tells Lottie which <strong>format</strong> to write in. A Projects page gets a case study, a Policy page gets a policy summary, and so on.</li>
+    </ul>
+</div>
+
+<div class="guide-card" id="cat-pages">
+    <h2>Working with a category</h2>
+    <ol>
+        <li>Click a category in the menu, for example <strong>Understanding</strong>.</li>
+        <li>You see one card for each active page in that category, with its name, the date it was last updated and the start of its description.</li>
+        <li>Choose a button on the card:
+            <ul>
+                <li><strong>Generate Content</strong> opens the page in Lot21 AI, with the right Content Type already selected. This is the normal way to start writing.</li>
+                <li><strong>Show Content</strong> shows what Lottie has stored for the page: its status, source address, description, dates and content. Nothing can be changed there.</li>
+            </ul>
+        </li>
+    </ol>
+    <div class="guide-tip">A category only lists pages that are <strong>Active</strong> and assigned to it. To add a page, change its category or switch it on or off, use <a href="/user/guide/generate#gen-pages">Page Settings</a>.</div>
+</div>
+
+<div class="guide-card" id="cat-formats">
+    <h2>What Lottie writes for each category</h2>
+    <p>These formats apply in Lot21 AI when the matching Content Type is selected. They do not apply in Free Form AI.</p>
+    <div class="guide-table-wrap">
+    <table class="guide-table">
+        <tr><th>Category</th><th>What Lottie writes</th><th>Good to know</th></tr>
+        <tr>
+            <td>Understanding</td>
+            <td>An article about the page's topic with a title, an introduction, any extra headings found on the page, then Durability, Scalability, Financeability, Equity and a Conclusion.</td>
+            <td>Lottie writes from the page's own content. A prompt on a different subject may be answered with the "outside the scope" message.</td>
+        </tr>
+        <tr>
+            <td>Projects</td>
+            <td>Project case studies under one of three climate pillars: Adapt, Mitigate or Restore.</td>
+            <td>The pillar comes from the page's Climate Pillar setting. If that is on Auto-detect, Lottie picks it from your prompt and the page. Projects Lottie has already given you on that page are not repeated.</td>
+        </tr>
+        <tr>
+            <td>Resources</td>
+            <td>A resource entry: a heading, a short paragraph on why the resource matters, then listings of firms or groups, each with a one or two sentence description and a status such as Readily Available or In Development.</td>
+            <td></td>
+        </tr>
+        <tr>
+            <td>Policy</td>
+            <td>A policy listing: a header, then each state or body with its bill or measure and a Resources list, and How to Participate at the end.</td>
+            <td>Lottie treats the request as National unless the prompt points abroad, for example "international", "global" or "Paris Agreement". Policy always uses live web search.</td>
+        </tr>
+        <tr>
+            <td>Lots</td>
+            <td>A Lot card: the initiative's name and year, a short tagline, a subject title, its source and two or three short paragraphs.</td>
+            <td>Lots already given on that page are not repeated.</td>
+        </tr>
+        <tr>
+            <td>Newsletter</td>
+            <td>A quarterly newsletter for a season and year.</td>
+            <td>Name the season and year in the prompt ("Spring 2027 newsletter"). If you don't, Lottie uses today's season and year. Newsletter always uses live web search.</td>
+        </tr>
+        <tr>
+            <td>Social Media</td>
+            <td>One ready-to-post piece: a hook line, short paragraphs, a call to action, 6 to 10 hashtags and a SOURCES section.</td>
+            <td>No emojis or bold text. Switch off "Include source citations" in Agent Settings to leave the SOURCES section out.</td>
+        </tr>
+    </table>
+    </div>
+</div>
+
+<div class="guide-card" id="cat-practice">
+    <h2>Best practices</h2>
+    <ul>
+        <li><strong>Start from the category.</strong> Opening a page with Generate Content sets the Content Type for you, so Lottie uses the right format.</li>
+        <li><strong>Keep each page in the right category.</strong> A page in the wrong category gets the wrong format. Change it in Page Settings.</li>
+        <li><strong>Make sure the page has content.</strong> Lottie writes from the page's stored content. A page with none gives weak or refused answers.</li>
+        <li><strong>One page, one topic.</strong> If you want to write about something the page does not cover, use Free Form AI instead.</li>
+    </ul>
+</div>
+
+<div class="guide-card" id="cat-trouble">
+    <h2>Troubleshooting</h2>
+    <div class="guide-table-wrap">
+    <table class="guide-table">
+        <tr><th>What you see</th><th>Why</th><th>What to do</th></tr>
+        <tr>
+            <td>"No active pages found"</td>
+            <td>No page is both Active and assigned to this category.</td>
+            <td>In Page Settings, add a page or edit one: set its Category and tick Is Active.</td>
+        </tr>
+        <tr>
+            <td>A page is missing from its category</td>
+            <td>It is Inactive, or assigned to another category or to none.</td>
+            <td>Find it in Page Settings (use the filters) and check its Status and Category.</td>
+        </tr>
+        <tr>
+            <td>Show Content says "No content available."</td>
+            <td>The page was created without content.</td>
+            <td>Edit the page in Page Settings and add content, or use "Re-scrape from source URL" if it has a source address.</td>
+        </tr>
+        <tr>
+            <td>Lottie writes in the wrong format</td>
+            <td>The Content Type in Lot21 AI does not match the page.</td>
+            <td>Check the Content Type list beside the prompt box, or reopen the page from its category.</td>
+        </tr>
+    </table>
+    </div>
+</div>

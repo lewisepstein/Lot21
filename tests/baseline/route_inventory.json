@@ -87,6 +87,12 @@
   "/user/get_page/{page_id}": [
     "GET"
   ],
+  "/user/guide": [
+    "GET"
+  ],
+  "/user/guide/{section}": [
+    "GET"
+  ],
   "/user/page-content/{page_id}": [
     "GET"
   ],

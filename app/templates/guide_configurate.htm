@@ -1,0 +1,189 @@
+<div class="guide-toc">
+    <a href="#cfg-analytics">Analytics</a>
+    <a href="#cfg-settings">Agent Settings</a>
+    <a href="#cfg-style">Content Style</a>
+    <a href="#cfg-train">Train Model</a>
+    <a href="#cfg-publish">Publish</a>
+    <a href="#cfg-account">Logging in and out</a>
+    <a href="#cfg-trouble">Troubleshooting</a>
+</div>
+
+<div class="guide-card" id="cfg-analytics">
+    <h2>Analytics</h2>
+    <p>Analytics is the overview of your Lot21 content in Lottie. It is the first screen after you log in.</p>
+
+    <h3>The four tiles</h3>
+    <ul>
+        <li><strong>Total Categories:</strong> the active content categories.</li>
+        <li><strong>Total Pages:</strong> every page in Page Settings.</li>
+        <li><strong>Needs Attention:</strong> pages that have no content yet.</li>
+        <li><strong>Pending Approvals:</strong> content waiting for you to approve or reject.</li>
+    </ul>
+
+    <h3>Category Breakdown</h3>
+    <p>One row for each category: its pages, how many have content, how many are empty, the number of content items and the <strong>Approval Rate</strong> (approved items as a share of all items).</p>
+    <p>The <strong>Download</strong> buttons give you all the <strong>approved</strong> content of a category as one Word or PDF file. If nothing in the category is approved yet, Lottie says so.</p>
+
+    <h3>Recent Activity and Needing Attention</h3>
+    <ul>
+        <li><strong>Recent Activity</strong> lists the latest six content items, each marked Approved, Pending, Rejected or Revision.</li>
+        <li><strong>Needing Attention</strong> lists up to eight active pages without content. To write for one, open it from its category with Generate Content.</li>
+    </ul>
+
+    <h3>Best practices</h3>
+    <ul>
+        <li>Check Pending Approvals regularly. Approving good replies is what teaches Lot21 AI.</li>
+        <li>Use the category download for a review copy of everything approved in one area.</li>
+    </ul>
+</div>
+
+<div class="guide-card" id="cfg-settings">
+    <h2>Agent Settings</h2>
+    <p>Agent Settings has five tabs. Two of them change how Lottie works for you today:</p>
+    <div class="guide-table-wrap">
+    <table class="guide-table">
+        <tr><th>Tab</th><th>Use</th></tr>
+        <tr><td><strong>Content Style</strong></td><td>In use. Your Content Preferences and Standing Instructions. See below.</td></tr>
+        <tr><td><strong>Train Model</strong></td><td>In use. Reference material that Lot21 AI draws on. See below.</td></tr>
+        <tr><td>API Configuration</td><td>Not in use. The keys and the status shown here are not connected.</td></tr>
+        <tr><td>Scheduling</td><td>Not in use. Lottie does not generate or publish on a schedule.</td></tr>
+        <tr><td>AI Model</td><td>Not in use. The models listed are not the ones Lottie runs on.</td></tr>
+    </table>
+    </div>
+    <div class="guide-note">Saving on the three tabs marked "Not in use" shows a success message but changes nothing. Lottie's AI models and service keys are set up by Dotsquares on the server. Contact Dotsquares if a model or key needs to change.</div>
+</div>
+
+<div class="guide-card" id="cfg-style">
+    <h2>Content Style</h2>
+    <p>Both sections apply to the <strong>text</strong> Lottie writes in Lot21 AI and Free Form AI. They are saved to your own login, they stay in force until you change them, and they do not change images.</p>
+
+    <h3>Content Preferences</h3>
+    <ul>
+        <li><strong>Writing Tone:</strong> choose one, or combine two (for example Professional and Conversational). Click a selected tone again to remove it.</li>
+        <li><strong>Target Audience:</strong> who Lottie writes for.</li>
+        <li><strong>Content Length:</strong> Short (100 to 300 words), Medium (300 to 600), Long (600 to 1000) or Detailed (1000 or more). It is a target, so a reply may run a little over or under. In Lot21 AI, Lottie keeps the page's headings and writes less or more under each one to fit.</li>
+        <li><strong>Include source citations:</strong> untick it to leave the Sources list, and any sources section inside the text, out of replies.</li>
+    </ul>
+    <p>Click <strong>Save Preferences</strong> to apply them. To switch a setting off, choose "No preference", or unselect the tone, and save.</p>
+
+    <h3>Standing Instructions</h3>
+    <p>Rules written in your own words that Lottie applies to every text prompt, so you don't have to repeat them. Up to 4000 characters. <strong>Save Instructions</strong> applies them; <strong>Clear</strong> removes them all.</p>
+    <p>Examples:</p>
+    <ul>
+        <li><code>Be succinct. Start with the answer. Do not add praise, encouragement, or an opening or closing summary.</code></li>
+        <li><code>Use American spelling.</code></li>
+        <li><code>Put a space on each side of em dashes. Leave hyphens in hyphenated words such as net-zero unchanged.</code></li>
+        <li><code>Never use emojis.</code></li>
+    </ul>
+
+    <h3>Which one wins</h3>
+    <ol>
+        <li><strong>Your prompt</strong> wins for that reply. "Under 80 words, in a casual tone" overrides the saved length and tone once, and your saved settings stay as they are.</li>
+        <li><strong>Content Preferences and Standing Instructions</strong> apply to everything else.</li>
+    </ol>
+
+    <h3>Best practices</h3>
+    <ul>
+        <li>Keep each instruction short and specific. One rule per line is easiest for Lottie to follow.</li>
+        <li>Say exactly what a rule covers. A rule about dashes, for example, should say whether it includes hyphens.</li>
+        <li>Don't set rules that pull against each other, such as Content Length "Long" together with "be succinct".</li>
+        <li>Lottie follows saved rules closely, but an occasional reply may miss one. If a rule is missed often, reword it more plainly.</li>
+    </ul>
+</div>
+
+<div class="guide-card" id="cfg-train">
+    <h2>Train Model</h2>
+    <p>Train Model is where you give Lottie reference material: background documents, articles and facts. Lot21 AI searches this material when it writes. Free Form AI does not use it.</p>
+
+    <h3>Loading material</h3>
+    <ol>
+        <li>Paste the text into <strong>Training Data</strong>. Or enter a web address under "Load from a web page" and click <strong>Fetch Page</strong>, then review the text that appears.</li>
+        <li>Add a short <strong>Data Description</strong> so you can recognise the record later.</li>
+        <li>Click <strong>Load Data to Weaviate</strong>. Lottie confirms how many pieces the text was stored in.</li>
+    </ol>
+    <p><strong>Data Statistics</strong> counts the characters, words and lines of the text in the box as you type.</p>
+
+    <h3>Training History</h3>
+    <p>Every load is listed. Click a record to see it in full, <strong>Edit</strong> its description or text, or <strong>Delete</strong> it. Deleting cannot be undone.</p>
+
+    <h3>Best practices</h3>
+    <ul>
+        <li>Load clean, final text. Lottie treats this material as reliable.</li>
+        <li>Give each record a clear description, such as "FCR white paper on ocean CDR, 2026".</li>
+        <li>Remove or update records that are out of date, so Lottie stops drawing on them.</li>
+        <li>Train Model is for <strong>what Lottie knows</strong>. Rules about <strong>how Lottie writes</strong> belong in Standing Instructions.</li>
+        <li>Approving a reply in Lot21 AI also adds it to this material, as "User-approved content".</li>
+    </ul>
+</div>
+
+<div class="guide-card" id="cfg-publish">
+    <h2>Publish</h2>
+    <p>The Publish menu item is not active yet, and Lottie does not publish to the Lot21 website by itself. To use Lottie's content:</p>
+    <ul>
+        <li>download a reply as Word, PDF, PNG or JPG from Lot21 AI or Free Form AI, or</li>
+        <li>download all approved content of a category from Analytics.</li>
+    </ul>
+</div>
+
+<div class="guide-card" id="cfg-account">
+    <h2>Logging in and out</h2>
+    <ul>
+        <li>Log in with your email and password. Each person has their own login, with their own Free Form projects, Content Preferences and Standing Instructions.</li>
+        <li>For security, a session ends after a set time. Lottie then returns you to the login page with "Session expired. Please login again."</li>
+        <li><strong>Logout</strong> is at the top right of every screen.</li>
+    </ul>
+</div>
+
+<div class="guide-card" id="cfg-trouble">
+    <h2>Troubleshooting</h2>
+    <div class="guide-table-wrap">
+    <table class="guide-table">
+        <tr><th>What you see</th><th>Why</th><th>What to do</th></tr>
+        <tr>
+            <td>"You can combine up to two tones."</td>
+            <td>Two tones are already selected.</td>
+            <td>Click one of the selected tones to remove it, then choose the other.</td>
+        </tr>
+        <tr>
+            <td>Replies ignore a saved preference or instruction</td>
+            <td>It was not saved, the prompt asked for something different, or the request was for an image.</td>
+            <td>Reopen Content Style and check it is still there. Click Save after every change.</td>
+        </tr>
+        <tr>
+            <td>A Short reply in Lot21 AI is longer than 300 words</td>
+            <td>The length is a target, and a page with many headings needs some words under each.</td>
+            <td>Put the limit in the prompt as well, for example "in under 200 words".</td>
+        </tr>
+        <tr>
+            <td>Hyphenated words come out with spaced dashes ("net — zero")</td>
+            <td>A Standing Instruction about dashes is being applied to hyphens too.</td>
+            <td>Reword it: "Put a space on each side of em dashes. Leave hyphens in hyphenated words such as net-zero unchanged."</td>
+        </tr>
+        <tr>
+            <td>"Only public web pages can be used as training data."</td>
+            <td>Fetch Page can only read pages that are open to everyone.</td>
+            <td>Copy the text and paste it into Training Data instead.</td>
+        </tr>
+        <tr>
+            <td>Fetch Page finds too little text</td>
+            <td>The page has very little readable text, or shows its content only after loading.</td>
+            <td>Copy the text from the page and paste it in.</td>
+        </tr>
+        <tr>
+            <td>Changing a model or key in Agent Settings has no effect</td>
+            <td>Those tabs are not in use.</td>
+            <td>Contact Dotsquares.</td>
+        </tr>
+        <tr>
+            <td>Category download says no approved content was found</td>
+            <td>Nothing in that category has been approved.</td>
+            <td>Approve the replies you want in Lot21 AI first.</td>
+        </tr>
+        <tr>
+            <td>"Session expired. Please login again."</td>
+            <td>Your session reached its time limit.</td>
+            <td>Log in again. In Lot21 AI, a prompt you had typed but not sent is kept.</td>
+        </tr>
+    </table>
+    </div>
+</div>

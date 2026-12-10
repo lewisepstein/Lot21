@@ -61,6 +61,26 @@ async def settings_page(
         )
 
 
+GUIDE_SECTIONS = ("categories", "generate", "configurate")
+
+
+@router.get("/guide", response_class=HTMLResponse)
+@router.get("/guide/{section}", response_class=HTMLResponse)
+@require_session_auth(redirect_url="/")
+async def user_guide_page(
+    request: Request,
+    section: str = "categories",
+    session_token: Optional[str] = Cookie(default=None),
+    authenticated_user: Optional[Dict] = None
+):
+    """Render one of the three in-app User Guide pages."""
+    if section not in GUIDE_SECTIONS:
+        raise HTTPException(status_code=404, detail="Guide page not found")
+    return templates.TemplateResponse(
+        request=request, name="user_guide.htm", context={"section": section}
+    )
+
+
 @router.post("/settings/api")
 async def save_api_credentials(
     request: Request,
