@@ -2,8 +2,7 @@ python-dotenv
 weaviate-client
 weaviate-agents
 openai
-google-generativeai
-google-genai
+google-genai>=2.10.0
 protobuf
 pillow
 PyPDF2

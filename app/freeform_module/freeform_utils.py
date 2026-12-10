@@ -10,12 +10,11 @@ from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
 import docx
-import google.generativeai as genai
 import openpyxl
 import pdfplumber
 import PyPDF2
 from dotenv import load_dotenv
-from google import genai as genai_new
+from google import genai
 from google.genai import types
 from agent_module.standing_instructions import (
     get_content_preferences,
@@ -23,6 +22,11 @@ from agent_module.standing_instructions import (
 )
 from service_utils.db_utils.pg_db import PostgresDB
 from service_utils.helpers import convert_datetime_to_formatted_string
+from service_utils.ai_models import (
+    IMAGE_MODEL_ID,
+    TEXT_MODEL_FALLBACK_ID,
+    TEXT_MODEL_ID,
+)
 from service_utils.log_management import get_logger
 
 load_dotenv()
@@ -74,24 +78,32 @@ def format_chat_dict(chat: Dict) -> Dict:
 
 # Configure Gemini API for text
 GEMINI_API_KEY = os.getenv("GEMINI_TEXT_API_KEY")
+FREEFORM_MODEL_ID = TEXT_MODEL_ID
+# Backup text model — used only when the primary fails or returns empty
+FREEFORM_FALLBACK_MODEL_ID = TEXT_MODEL_FALLBACK_ID
+# The model's thinking counts against this limit, so it is set well above any reply
+TEXT_MAX_OUTPUT_TOKENS = 32768
+text_client = None
 if GEMINI_API_KEY:
-    genai.configure(api_key=GEMINI_API_KEY)
-    # Use gemini-3-flash-preview to match other modules
-    FREEFORM_MODEL_ID = "gemini-3-flash-preview"
+    text_client = genai.Client(api_key=GEMINI_API_KEY)
     logger.info(f"Free Form module using text model: {FREEFORM_MODEL_ID}")
 else:
     logger.warning("GEMINI_TEXT_API_KEY not set - Free Form AI will not work")
 
-# Backup text model — used only when the primary fails or returns empty
-FREEFORM_FALLBACK_MODEL_ID = os.getenv("TEXT_MODEL_FALLBACK_ID", "gemini-2.5-flash")
-
 
 def _response_text_or_empty(response):
-    """Extract response text; blocked/empty candidates raise on .text in this SDK."""
+    """The reply's text, or "" for an empty or blocked reply."""
     try:
         return (response.text or "") if response else ""
     except Exception:
         return ""
+
+
+def _as_part(item):
+    """Prompt text stays as it is; {"mime_type", "data"} becomes a file part."""
+    if isinstance(item, dict):
+        return types.Part.from_bytes(data=item["data"], mime_type=item["mime_type"])
+    return item
 
 
 def generate_with_model_fallback(content, generation_config, system_instruction=None):
@@ -99,11 +111,14 @@ def generate_with_model_fallback(content, generation_config, system_instruction=
     Generate on the primary freeform model; silently retry once on the backup
     model if the primary fails or returns an empty/blocked response.
     """
+    contents = [_as_part(c) for c in content] if isinstance(content, list) else content
+    config = types.GenerateContentConfig(
+        system_instruction=system_instruction, **generation_config
+    )
     try:
-        model = genai.GenerativeModel(
-            FREEFORM_MODEL_ID, system_instruction=system_instruction
+        response = text_client.models.generate_content(
+            model=FREEFORM_MODEL_ID, contents=contents, config=config
         )
-        response = model.generate_content(content, generation_config=generation_config)
         if _response_text_or_empty(response).strip():
             return response
         logger.warning(
@@ -115,10 +130,9 @@ def generate_with_model_fallback(content, generation_config, system_instruction=
             f"Primary model {FREEFORM_MODEL_ID} failed ({e}); "
             f"retrying with {FREEFORM_FALLBACK_MODEL_ID}"
         )
-    fallback_model = genai.GenerativeModel(
-        FREEFORM_FALLBACK_MODEL_ID, system_instruction=system_instruction
+    return text_client.models.generate_content(
+        model=FREEFORM_FALLBACK_MODEL_ID, contents=contents, config=config
     )
-    return fallback_model.generate_content(content, generation_config=generation_config)
 
 
 _web_search_executor = ThreadPoolExecutor(max_workers=4)
@@ -143,7 +157,7 @@ def fetch_web_context(user_message: str) -> Tuple[str, List[Dict]]:
     if not topic:
         return "", []
     try:
-        client = genai_new.Client(
+        client = genai.Client(
             api_key=GEMINI_API_KEY,
             http_options={"timeout": WEB_SEARCH_TIMEOUT_SEC * 1000},
         )
@@ -157,11 +171,10 @@ def fetch_web_context(user_message: str) -> Tuple[str, List[Dict]]:
 
 # Configure Gemini API for image generation
 GEMINI_IMAGE_API_KEY = os.getenv("GEMINI_IMAGE_API_KEY")
-IMAGE_MODEL_ID = os.getenv("IMAGE_MODEL_ID")
 
 if GEMINI_IMAGE_API_KEY and IMAGE_MODEL_ID:
     try:
-        image_client = genai_new.Client(
+        image_client = genai.Client(
             api_key=GEMINI_IMAGE_API_KEY, http_options={"api_version": "v1beta"}
         )
         logger.info(f"Free Form module using image model: {IMAGE_MODEL_ID}")
@@ -2208,10 +2221,10 @@ def _text_alongside_image(
                 "temperature": 0.9,
                 "top_p": 0.95,
                 "top_k": 40,
-                "max_output_tokens": 8192,
+                "max_output_tokens": TEXT_MAX_OUTPUT_TOKENS,
             },
         )
-        text = clean_markdown_formatting(response.text)
+        text = clean_markdown_formatting(_response_text_or_empty(response))
         return text if text and text.strip() else None
     except Exception as e:
         logger.error(f"Error generating text alongside image: {e}")
@@ -2760,7 +2773,7 @@ Write naturally with proper paragraphs, line breaks, and use bullet/numbered lis
                     "temperature": 0.9,
                     "top_p": 0.95,
                     "top_k": 40,
-                    "max_output_tokens": 8192,
+                    "max_output_tokens": TEXT_MAX_OUTPUT_TOKENS,
                 },
                 system_instruction=system_instruction,
             )
@@ -2772,12 +2785,14 @@ Write naturally with proper paragraphs, line breaks, and use bullet/numbered lis
                     "temperature": 0.9,
                     "top_p": 0.95,
                     "top_k": 40,
-                    "max_output_tokens": 8192,
+                    "max_output_tokens": TEXT_MAX_OUTPUT_TOKENS,
                 },
                 system_instruction=system_instruction,
             )
 
-        ai_response = response.text
+        ai_response = _response_text_or_empty(response)
+        if not ai_response.strip():
+            raise ValueError("the AI service returned an empty reply")
         logger.info("AI text response generated successfully")
 
         # Clean markdown formatting from response

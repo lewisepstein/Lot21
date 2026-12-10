@@ -481,3 +481,34 @@ def test_sources_written_on_the_heading_line_are_removed_too():
     assert out == "Post body\n\n#Tag"
     kept = "Sources of energy are changing.\nOur sources include wind."
     assert strip_sources_section(kept) == kept
+
+
+def test_google_redirect_links_in_the_research_text_become_real_addresses(monkeypatch):
+    import rag_module.rag as R
+
+    redirect = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AbC123"
+    chunk = types.SimpleNamespace(web=types.SimpleNamespace(uri=redirect, title="example.com"))
+    gm = types.SimpleNamespace(web_search_queries=["q"], grounding_chunks=[chunk])
+    resp = types.SimpleNamespace(
+        candidates=[types.SimpleNamespace(grounding_metadata=gm)],
+        text=f"Fact. Source: Example News\n{redirect}",
+    )
+    client = types.SimpleNamespace(models=types.SimpleNamespace(generate_content=lambda **k: resp))
+    monkeypatch.setattr(R, "_final_url", lambda u: "https://example.com/story")
+    monkeypatch.setattr(R.RagModule, "_url_is_live", staticmethod(lambda u, timeout=8: True))
+
+    text, sources = R.fetch_live_web_data(client, "m", "q")
+
+    assert "vertexaisearch" not in text
+    assert "https://example.com/story" in text
+    assert sources[0]["url"] == "https://example.com/story"
+
+
+def test_a_word_count_in_the_prompt_is_detected():
+    from rag_module.max_line_detector import detect_word_limit
+
+    assert detect_word_limit("Describe carbon capture in 100 words.") == 100
+    assert detect_word_limit("Write a 300-word post") == 300
+    assert detect_word_limit("Keep it to 200-250 words") == 250
+    assert detect_word_limit("Write an article about carbon capture") is None
+    assert detect_word_limit("Use 3 words for the title") is None

@@ -98,3 +98,8 @@ def build_length_constraint(max_lines=None, max_sentences=None):
         return line_rule(max_lines)
 
     return ""
+
+def detect_word_limit(query: str):
+    """Word count asked for in the prompt ("in 100 words", "a 300-word post"); None if none."""
+    match = re.search(r'(\d+)\s*-?\s*words?\b', query or "", re.I)
+    return int(match.group(1)) if match and int(match.group(1)) >= 10 else None

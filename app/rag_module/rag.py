@@ -6,11 +6,15 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError, as_completed
 from datetime import datetime
 from functools import lru_cache
 
-import google.generativeai as genai
 import requests
 from dotenv import load_dotenv
-from google import genai as genai_new
+from google import genai
 from google.genai import types
+from service_utils.ai_models import (
+    IMAGE_MODEL_ID,
+    TEXT_MODEL_FALLBACK_ID,
+    TEXT_MODEL_ID,
+)
 from service_utils.db_utils.pg_db import PostgresDB
 from service_utils.db_utils.weaviate_db import WeaviateDB
 from sqlalchemy import text as sql_text
@@ -30,6 +34,7 @@ from rag_module.max_line_detector import (
     build_length_constraint,
     detect_max_lines_from_query,
     detect_sentence_limit,
+    detect_word_limit,
 )
 from rag_module.newsletter_prompts import build_quarterly_newsletter_prompt
 from rag_module.paragraph_rules import (
@@ -50,7 +55,7 @@ from rag_module.understanding_prompts import build_full_understanding_prompt
 load_dotenv()
 
 # ---------------- CONFIG ----------------
-TEXT_MODEL_TIMEOUT_SEC = 60  # Increased from 20 to 60 seconds
+TEXT_MODEL_TIMEOUT_SEC = 150  # newer models think before writing; a long article can take ~120 s
 IMAGE_MODEL_TIMEOUT_SEC = 90  # Increased from 30 to 90 seconds
 # Grounded research can run dozens of searches for a coverage question;
 # it gets its own budget so results are not thrown away at 60 s
@@ -476,6 +481,11 @@ def is_contentless_edit_command(query: str) -> bool:
     return all(w in _EDIT_VERBS or w in _EDIT_FILLERS for w in words)
 
 
+_GOOGLE_REDIRECT_RE = re.compile(
+    r"https://vertexaisearch\.cloud\.google\.com/grounding-api-redirect/[\w-]+"
+)
+
+
 def _final_url(uri: str) -> str:
     """
     Google returns each web source as a long temporary redirect link. Follow it
@@ -502,7 +512,9 @@ def fetch_live_web_data(search_client, model_id, query):
             config=types.GenerateContentConfig(
                 tools=[types.Tool(google_search=types.GoogleSearch())],
                 temperature=0.5,
-                max_output_tokens=2048,
+                # The model's thinking counts against this limit: at 2048 a
+                # newer model could spend it all thinking and return nothing
+                max_output_tokens=8192,
             ),
         )
         gm = (
@@ -534,7 +546,15 @@ def fetch_live_web_data(search_client, model_id, query):
         for source, url in zip(web_sources, pool.map(_final_url, [s["url"] for s in web_sources])):
             source["url"] = url
 
-    live_text = RagModule._strip_unverified_urls((resp.text or "").strip())
+    # The research text carries Google redirect links too, and the writing
+    # model copies them into its reply: swap them for the real addresses
+    live_text = (resp.text or "").strip()
+    redirects = sorted(set(_GOOGLE_REDIRECT_RE.findall(live_text)))
+    if redirects:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for uri, url in zip(redirects, pool.map(_final_url, redirects)):
+                live_text = live_text.replace(uri, url)
+    live_text = RagModule._strip_unverified_urls(live_text)
     return live_text, web_sources
 
 
@@ -567,31 +587,20 @@ class RagModule:
         text_api_key = os.getenv("GEMINI_TEXT_API_KEY")
         if not text_api_key:
             print("WARNING: GEMINI_TEXT_API_KEY not set in environment")
-        genai.configure(api_key=text_api_key)
-
-        text_model_id = os.getenv("TEXT_MODEL_ID", "gemini-3-flash-preview")
-        print(f"Initializing text model: {text_model_id}")
-        self.text_model = genai.GenerativeModel(text_model_id)
-        self.text_model_id = text_model_id
-
+        # One client serves writing, the backup model and web-grounded research
+        self.text_client = genai.Client(api_key=text_api_key)
+        self.search_client = self.text_client
+        self.text_model_id = TEXT_MODEL_ID
         # Backup model — used only when the primary fails or returns empty
-        self.fallback_model_id = os.getenv("TEXT_MODEL_FALLBACK_ID", "gemini-2.5-flash")
-        self.fallback_text_model = genai.GenerativeModel(self.fallback_model_id)
-
-        # Client for web-grounded generation (the Google Search tool needs the new SDK)
-        self.search_client = genai_new.Client(api_key=text_api_key)
+        self.fallback_model_id = TEXT_MODEL_FALLBACK_ID
+        print(f"Text model: {self.text_model_id} (backup: {self.fallback_model_id})")
 
         # Configure image model
         image_api_key = os.getenv("GEMINI_IMAGE_API_KEY")
-        image_model_id = os.getenv("IMAGE_MODEL_ID")
-
         if not image_api_key:
             print("WARNING: GEMINI_IMAGE_API_KEY not set in environment")
-        if not image_model_id:
-            print("WARNING: IMAGE_MODEL_ID not set in environment")
-
-        print(f"Initializing image model: {image_model_id}")
-        self.image_client = genai_new.Client(
+        print(f"Image model: {IMAGE_MODEL_ID}")
+        self.image_client = genai.Client(
             api_key=image_api_key, http_options={"api_version": "v1beta"}
         )
 
@@ -662,29 +671,27 @@ class RagModule:
         return sources
 
     # ---------------- TEXT ----------------
+    # The model's thinking counts against max_output_tokens: at 8096 a long
+    # follow-up could think for ~7,700 tokens and cut the answer short
+    _TEXT_CONFIG = types.GenerateContentConfig(
+        temperature=0.9, max_output_tokens=32768, candidate_count=1
+    )
+
     def _generate_text_content(self, prompt):
         """Generate text content without caching - each request gets a fresh response"""
-        # The model's thinking counts against this limit: at 8096 a long
-        # follow-up could think for ~7,700 tokens and cut the answer short
-        generation_config = genai.types.GenerationConfig(
-            temperature=0.9, max_output_tokens=32768, candidate_count=1
-        )
-        return self.text_model.generate_content(
-            prompt, generation_config=generation_config
+        return self.text_client.models.generate_content(
+            model=self.text_model_id, contents=prompt, config=self._TEXT_CONFIG
         )
 
     def _generate_fallback_text_content(self, prompt):
         """Same generation settings as the primary, on the backup model."""
-        generation_config = genai.types.GenerationConfig(
-            temperature=0.9, max_output_tokens=32768, candidate_count=1
-        )
-        return self.fallback_text_model.generate_content(
-            prompt, generation_config=generation_config
+        return self.text_client.models.generate_content(
+            model=self.fallback_model_id, contents=prompt, config=self._TEXT_CONFIG
         )
 
     @staticmethod
     def _safe_response_text(resp):
-        """Extract response text; blocked/empty candidates raise on .text in this SDK."""
+        """The reply's text, or "" for an empty or blocked reply."""
         try:
             return (resp.text or "") if resp else ""
         except Exception:
@@ -1198,6 +1205,17 @@ class RagModule:
         # The user's saved content preferences and standing instructions apply
         # to every text prompt
         prompt += standing_instructions_block(user_id)
+        # A word count in the request beats the page's fixed headings, which the
+        # model otherwise keeps (asked for 100 words, it wrote 400-700)
+        word_limit = detect_word_limit(query)
+        if word_limit:
+            prompt += (
+                f"\n\nLENGTH ASKED FOR IN THIS REQUEST (overrides every length, structure "
+                f"and heading rule above, including saved preferences): write about "
+                f"{word_limit} words in total, and never more than {round(word_limit * 1.1)}. "
+                "If that is too short for the required headings, leave the headings out "
+                "and write plain paragraphs."
+            )
         hide_sources = not get_content_preferences(user_id)["include_sources"]
         if hide_sources:
             sources = []
@@ -1278,7 +1296,7 @@ class RagModule:
         try:
             parts = [types.Part.from_text(text=final_prompt)]
             resp = self.image_client.models.generate_content(
-                model=os.getenv("IMAGE_MODEL_ID"),
+                model=IMAGE_MODEL_ID,
                 contents=[types.Content(role="user", parts=parts)],
                 config=types.GenerateContentConfig(response_modalities=["IMAGE"]),
             )
@@ -1333,7 +1351,7 @@ class RagModule:
                     )
 
                 resp = self.image_client.models.generate_content(
-                    model=os.getenv("IMAGE_MODEL_ID"),
+                    model=IMAGE_MODEL_ID,
                     contents=[types.Content(role="user", parts=parts)],
                     config=types.GenerateContentConfig(response_modalities=["IMAGE"]),
                 )
@@ -1360,7 +1378,7 @@ class RagModule:
             telemetry.mark("image_network_error")
             print(f"Image generation network error (DNS/connection): {str(e)}")
             print("  - Check internet connectivity")
-            print(f"  - Check IMAGE_MODEL_ID endpoint: {os.getenv('IMAGE_MODEL_ID')}")
+            print(f"  - Check IMAGE_MODEL_ID endpoint: {IMAGE_MODEL_ID}")
             return None
         except Exception as e:
             telemetry.mark("image_error")

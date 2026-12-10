@@ -120,9 +120,7 @@ def api_status() -> Dict[str, bool]:
     web_on = os.getenv("WEB_SEARCH_ENABLED", "true").lower() in ("1", "true", "yes")
     return {
         "web_search_configured": bool(web_on and os.getenv("GEMINI_TEXT_API_KEY")),
-        "image_gen_configured": bool(
-            os.getenv("GEMINI_IMAGE_API_KEY") and os.getenv("IMAGE_MODEL_ID")
-        ),
+        "image_gen_configured": bool(os.getenv("GEMINI_IMAGE_API_KEY")),
     }
 
 
