@@ -472,3 +472,12 @@ def test_sources_section_is_removed_however_the_heading_is_written():
     for heading in ("Sources", "**SOURCES**", "Sources:", "## Sources", "SOURCES USED:"):
         out = strip_sources_section(f"Post body\n\n#Tag\n\n{heading}\nA: https://a.org")
         assert out == "Post body\n\n#Tag", heading
+
+
+def test_sources_written_on_the_heading_line_are_removed_too():
+    from agent_module.standing_instructions import strip_sources_section
+
+    out = strip_sources_section("Post body\n\n#Tag\n\nSOURCES: Carbon180 https://carbon180.org")
+    assert out == "Post body\n\n#Tag"
+    kept = "Sources of energy are changing.\nOur sources include wind."
+    assert strip_sources_section(kept) == kept
