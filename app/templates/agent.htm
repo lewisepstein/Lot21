@@ -33,11 +33,11 @@
     <div class="settings-tabs">
         <button class="tab-btn active" onclick="switchTab('api', event)">
             <i class="bi bi-plug"></i>
-            API Configuration <small class="text-muted">(not in use)</small>
+            API Configuration <small style="color: var(--text-secondary);">(not in use)</small>
         </button>
         <button class="tab-btn" onclick="switchTab('scheduling', event)">
             <i class="bi bi-clock"></i>
-            Scheduling <small class="text-muted">(not in use)</small>
+            Scheduling <small style="color: var(--text-secondary);">(not in use)</small>
         </button>
         <button class="tab-btn" onclick="switchTab('content', event)">
             <i class="bi bi-palette"></i>
@@ -45,7 +45,7 @@
         </button>
         <button class="tab-btn" onclick="switchTab('model', event)">
             <i class="bi bi-cpu"></i>
-            AI Model <small class="text-muted">(not in use)</small>
+            AI Model <small style="color: var(--text-secondary);">(not in use)</small>
         </button>
         <button class="tab-btn" onclick="switchTab('train', event)">
             <i class="bi bi-database"></i>
@@ -74,17 +74,6 @@
             </button>
         </div>
 
-        <!-- System Status -->
-        <div class="system-status">
-            <div class="status-info">
-                <h3>System Status</h3>
-                <p>All systems operational</p>
-            </div>
-            <div class="status-indicator">
-                <div class="status-dot"></div>
-                <span class="status-text">Online</span>
-            </div>
-        </div>
     </div>
 
     <!-- Scheduling Tab -->
@@ -329,7 +318,7 @@
                         <textarea 
                             class="form-textarea" 
                             id="trainingData" 
-                            placeholder="Paste your training data here...\n\nYou can add:\n- Text content\n- Documentation\n- Knowledge base articles\n- Any data you want the AI to learn from"></textarea>
+                            placeholder="Paste your training data here: text content, documentation, knowledge base articles or anything you want the AI to learn from."></textarea>
                     </div>
 
                     <div class="form-group">

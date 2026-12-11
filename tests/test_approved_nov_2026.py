@@ -512,3 +512,5 @@ def test_a_word_count_in_the_prompt_is_detected():
     assert detect_word_limit("Keep it to 200-250 words") == 250
     assert detect_word_limit("Write an article about carbon capture") is None
     assert detect_word_limit("Use 3 words for the title") is None
+    assert detect_word_limit("Write a short introduction with an image") == 150
+    assert detect_word_limit("Write a short article about wetlands") is None

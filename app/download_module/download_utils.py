@@ -63,6 +63,19 @@ def _latest_approved_response(db: PostgresDB, content_id: int) -> Optional[Dict[
         return None
 
 
+def _fallback_title(db: PostgresDB, content: Dict[str, Any],
+                    page_names: Optional[Dict[int, str]] = None) -> str:
+    """The page's name (QA LW-02: not "Content #137"); the type and id if the page has none."""
+    page_id = content.get("page_id")
+    if page_id and page_names is None:
+        rows = db.read("pages", conditions={"id": page_id}, columns=["page_name"], limit=1) or []
+        page_names = {page_id: rows[0].get("page_name")} if rows else {}
+    if page_id and page_names and page_names.get(page_id):
+        return page_names[page_id]
+    content_type = _enum_value(content.get("content_type")) or "Content"
+    return f"{str(content_type).title()} #{content['id']}"
+
+
 def _build_export_item(db: PostgresDB, content: Dict[str, Any],
                        page_names: Optional[Dict[int, str]] = None) -> Optional[Dict[str, Any]]:
     """
@@ -90,12 +103,7 @@ def _build_export_item(db: PostgresDB, content: Dict[str, Any],
         return None
 
     if not title:
-        page_id = content.get("page_id")
-        if page_names and page_id and page_names.get(page_id):
-            title = page_names[page_id]
-        else:
-            content_type = _enum_value(content.get("content_type")) or "Content"
-            title = f"{str(content_type).title()} #{content['id']}"
+        title = _fallback_title(db, content, page_names)
 
     return {
         "content_id": content["id"],
@@ -156,10 +164,7 @@ def get_prompt_response_item(content_id: int, prompt_id: int) -> Optional[Dict[s
     if not body and not images:
         return {"content_id": content_id}
 
-    title = prompt.get("prompt_name")
-    if not title:
-        content_type = _enum_value(content.get("content_type")) or "Content"
-        title = f"{str(content_type).title()} #{content['id']}"
+    title = prompt.get("prompt_name") or _fallback_title(db, content)
 
     approved_on = None
     if _enum_value(prompt.get("prompt_action")) == "APPROVED":

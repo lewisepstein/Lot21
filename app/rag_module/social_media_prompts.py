@@ -37,7 +37,7 @@ STRICT CONTENT RULES:
 3. VISUAL PACING: Use double line breaks between short paragraphs (1-3 sentences each). Ensure there is plenty of white space for mobile readability.
 4. DIRECTLY POSTABLE: The output must be a cohesive block including the caption, CTA, hashtags, and sources.
 5. MANDATORY HASHTAGS: The post MUST conclude with a block of 6-10 relevant hashtags starting with #.
-6. MANDATORY SOURCES: At the very end of the post content, list the names and URLs of the authoritative sources used under the label "SOURCES".
+6. MANDATORY SOURCES: At the very end of the post content, list the names and URLs of the authoritative sources used under the label "SOURCES". Give each source its own URL from the context; if the context has none, write the name only. Never give a lot21.org address as another organisation's URL.
 7. NO MARKDOWN/EMOJIS: Use ONLY plain text. No bold (**), no italics (*), and no emojis.
 
 USER TOPIC: {topic}
@@ -57,10 +57,6 @@ OUTPUT STRUCTURE:
 
 SOURCES
 [List names of organizations/reports and URLs from the context]
-
---------------------------------------------------
-(After each post, provide the following for internal use only)
-IMAGE_ALT_TEXT: [One line descriptive alt text for the post image]
 
 CONTEXT:
 {context_str}

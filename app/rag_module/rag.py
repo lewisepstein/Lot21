@@ -253,6 +253,11 @@ def detect_case_study_category(query: str, context_str: str = None) -> int:
         ):
             return 3
 
+        # 1: Adapt, named in the query (flood-resilience projects were being
+        # labelled Mitigate, QA LW-07)
+        if any(k in q for k in ["adapt", "resilien", "flood", "sponge"]):
+            return 1
+
         # 2: Mitigate
         if any(
             k in q
@@ -498,6 +503,20 @@ def _final_url(uri: str) -> str:
         return uri
 
 
+# Forums, stock-photo and social sites Google sometimes cites (QA LW-04, LW-07):
+# not sources Lot21 should publish
+WEAK_SOURCE_DOMAINS = (
+    "reddit.com", "quora.com", "shutterstock.com", "gettyimages.com",
+    "istockphoto.com", "alamy.com", "pinterest.com", "facebook.com",
+    "instagram.com", "tiktok.com", "x.com", "twitter.com",
+)
+
+
+def _is_weak_source(url: str) -> bool:
+    host = (url or "").split("//", 1)[-1].split("/", 1)[0].lower()
+    return any(host == d or host.endswith("." + d) for d in WEAK_SOURCE_DOMAINS)
+
+
 def fetch_live_web_data(search_client, model_id, query):
     """
     Research step: grounded Gemini call that returns a current-data fact
@@ -545,6 +564,7 @@ def fetch_live_web_data(search_client, model_id, query):
     with ThreadPoolExecutor(max_workers=8) as pool:
         for source, url in zip(web_sources, pool.map(_final_url, [s["url"] for s in web_sources])):
             source["url"] = url
+    web_sources = [s for s in web_sources if not _is_weak_source(s["url"])]
 
     # The research text carries Google redirect links too, and the writing
     # model copies them into its reply: swap them for the real addresses
@@ -809,7 +829,8 @@ class RagModule:
         def swap(m):
             url = m.group(0).rstrip(".,;")
             tail = m.group(0)[len(url):]  # keep sentence punctuation after the address
-            return (url if seen[url] else "[link could not be verified and was removed]") + tail
+            keep = seen[url] and not _is_weak_source(url)
+            return (url if keep else "[link could not be verified and was removed]") + tail
 
         return cls._URL_RE.sub(swap, text or "")
 

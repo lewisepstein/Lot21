@@ -6,7 +6,7 @@ import json
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 
 import docx
@@ -2817,11 +2817,15 @@ Write naturally with proper paragraphs, line breaks, and use bullet/numbered lis
         return (IMAGE_LIMIT_TEXT, None, "ERROR")
     except Exception as e:
         logger.error(f"Error generating AI response: {str(e)}", exc_info=True)
-        return (
-            f"I encountered an error while processing your request. Please try again. Error: {str(e)}",
-            None,
-            "ERROR",
-        )
+        # Users saw Google's raw error and billing link here (QA, 11 Dec)
+        if getattr(e, "code", None) == 429 or "RESOURCE_EXHAUSTED" in str(e):
+            message = (
+                "Lottie's AI service has reached its usage limit right now. "
+                "Please try again later, or contact your administrator."
+            )
+        else:
+            message = "Something went wrong while writing the reply. Please try again."
+        return (message, None, "ERROR")
 
 
 def chat_completion(
@@ -2891,7 +2895,7 @@ def chat_completion(
                 "content": ai_response_text,
                 "content_type": "TEXT",
                 "attachments": None,
-                "created_on": datetime.now().isoformat(),
+                "created_on": datetime.now(timezone.utc).isoformat(),
             }
 
         # Save AI response with image if present

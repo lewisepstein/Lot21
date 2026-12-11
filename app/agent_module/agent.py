@@ -1,6 +1,6 @@
 import os
 from fastapi import APIRouter, Request, Depends, HTTPException, Cookie
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from typing import Optional, Dict, List
@@ -75,7 +75,7 @@ async def user_guide_page(
 ):
     """Render one of the three in-app User Guide pages."""
     if section not in GUIDE_SECTIONS:
-        raise HTTPException(status_code=404, detail="Guide page not found")
+        return RedirectResponse("/user/guide/categories")  # unknown page: start of the guide
     return templates.TemplateResponse(
         request=request, name="user_guide.htm", context={"section": section}
     )

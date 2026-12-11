@@ -87,7 +87,7 @@ REQUIRED LOTS STRUCTURE (FOLLOW EXACTLY)
 [UPPERCASE SUBJECT TITLE - e.g. HOW BIOTECHNOLOGY CAN TRANSFORM THE INDUSTRY]
 
 Source: © [Name of Organization or Person]
-www:[Website URL]
+www:[Website URL] (leave this line out entirely when the context gives no web address for them)
 
 [DESCRIPTION PARAGRAPHS]
 - Write 2-3 short, technical but evocative paragraphs.

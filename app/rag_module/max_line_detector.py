@@ -102,4 +102,9 @@ def build_length_constraint(max_lines=None, max_sentences=None):
 def detect_word_limit(query: str):
     """Word count asked for in the prompt ("in 100 words", "a 300-word post"); None if none."""
     match = re.search(r'(\d+)\s*-?\s*words?\b', query or "", re.I)
-    return int(match.group(1)) if match and int(match.group(1)) >= 10 else None
+    if match and int(match.group(1)) >= 10:
+        return int(match.group(1))
+    # "a short introduction" got a full 780-word article (QA IM-15)
+    if re.search(r'\b(short|brief)\s+(intro(duction)?|summary|overview|paragraph|description)\b', query or "", re.I):
+        return 150
+    return None
