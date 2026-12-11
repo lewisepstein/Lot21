@@ -105,6 +105,8 @@ def detect_word_limit(query: str):
     if match and int(match.group(1)) >= 10:
         return int(match.group(1))
     # "a short introduction" got a full 780-word article (QA IM-15)
-    if re.search(r'\b(short|brief)\s+(intro(duction)?|summary|overview|paragraph|description)\b', query or "", re.I):
+    # A line or sentence count ("short summary" = 3 lines, "in 2 sentences") wins over this default.
+    if (re.search(r'\b(short|brief)\s+(intro(duction)?|overview|paragraph|description)\b', query or "", re.I)
+            and detect_max_lines_from_query(query) is None and detect_sentence_limit(query) is None):
         return 150
     return None

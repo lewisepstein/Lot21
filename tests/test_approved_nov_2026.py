@@ -514,3 +514,11 @@ def test_a_word_count_in_the_prompt_is_detected():
     assert detect_word_limit("Use 3 words for the title") is None
     assert detect_word_limit("Write a short introduction with an image") == 150
     assert detect_word_limit("Write a short article about wetlands") is None
+
+
+def test_short_wording_does_not_override_line_or_sentence_limits():
+    from rag_module.max_line_detector import detect_word_limit
+    assert detect_word_limit("Give me a short summary of wetlands") is None  # stays 3 lines
+    assert detect_word_limit("Write a short description in 3 lines") is None
+    assert detect_word_limit("Write a short paragraph in 2 sentences") is None
+    assert detect_word_limit("Write a brief overview of sponge cities") == 150

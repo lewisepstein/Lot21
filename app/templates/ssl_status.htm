@@ -1,0 +1,87 @@
+{% extends "base.htm" %}
+
+{% block title %}SSL Certificate - Lottie{% endblock %}
+{% block nav_settings %}active{% endblock %}
+{% block page_title %}SSL Certificate{% endblock %}
+{% block page_subtitle %}When the certificate expires and when it renews automatically{% endblock %}
+
+{% block extra_styles %}
+.ssl { max-width: 860px; color: var(--text-primary); font-size: 14px; }
+.ssl-back { display: inline-block; margin-bottom: 16px; color: var(--text-secondary); text-decoration: none; }
+.ssl-back:hover { color: var(--accent-green); }
+.ssl-card { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 20px 24px; margin-bottom: 18px; }
+.ssl-card h2 { font-size: 18px; margin: 0 0 10px; }
+.ssl-table { width: 100%; border-collapse: collapse; }
+.ssl-table th, .ssl-table td { text-align: left; padding: 10px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+.ssl-table th { color: var(--text-secondary); font-weight: 600; width: 40%; }
+.ok { color: var(--accent-green); font-weight: 600; }
+.warn { color: #ffc107; font-weight: 600; }
+.bad { color: #ff5c5c; font-weight: 600; }
+.ssl-alert { padding: 10px 14px; border-radius: 8px; margin: 0 0 18px; }
+.ssl-alert.bad { background: rgba(255,92,92,0.1); border: 1px solid rgba(255,92,92,0.4); }
+.ssl-alert.warn { background: rgba(255,193,7,0.08); border: 1px solid rgba(255,193,7,0.4); }
+.ssl-muted { color: var(--text-secondary); font-weight: 400; }
+.ssl-log { background: rgba(0,0,0,0.3); color: var(--text-primary); padding: 12px; border-radius: 8px; font-size: 12px; white-space: pre-wrap; overflow-x: auto; margin: 0; }
+{% endblock %}
+
+{% block content %}
+{% set fmt = '%d %b %Y, %H:%M' %}
+<div class="ssl">
+    <a href="/user/settings" class="ssl-back"><i class="bi bi-arrow-left"></i> Back to Agent Settings</a>
+
+    {% if ssl.error %}
+    <div class="ssl-alert bad">{{ ssl.error }}</div>
+    {% elif ssl.days_left < 7 %}
+    <div class="ssl-alert bad">The certificate expires in {{ ssl.days_left }} days and has not been renewed. Check the renewal log below.</div>
+    {% endif %}
+    {% if ssl.result_level == 'bad' %}
+    <div class="ssl-alert bad">The last renewal attempt failed: {{ ssl.last_result }}</div>
+    {% endif %}
+    {% if ssl.check_missing %}
+    <div class="ssl-alert warn">
+        {% if ssl.last_check %}The daily check has not run since {{ ssl.last_check.strftime(fmt) }}. The renewal script may have stopped running.
+        {% else %}The renewal script has not run on this server yet, so nothing will renew automatically until it is set up.{% endif %}
+    </div>
+    {% endif %}
+
+    {% if not ssl.error %}
+    {% set level = 'bad' if ssl.days_left < 7 else ('warn' if ssl.days_left <= ssl.renew_days else 'ok') %}
+    <div class="ssl-card">
+        <h2>Certificate</h2>
+        <table class="ssl-table">
+            <tr><th>Website</th><td>{{ ssl.domain }}</td></tr>
+            <tr><th>Issued by</th><td>{{ ssl.issuer }}</td></tr>
+            <tr><th>Expires on</th><td>{{ ssl.expires.strftime(fmt) }} UTC</td></tr>
+            <tr><th>Days left</th><td class="{{ level }}">{{ ssl.days_left }} days</td></tr>
+        </table>
+    </div>
+    {% endif %}
+
+    <div class="ssl-card">
+        <h2>Automatic renewal</h2>
+        <table class="ssl-table">
+            {% if not ssl.error %}
+            <tr><th>Next renewal</th>
+                <td><span class="ok">{{ ssl.next_renewal.strftime(fmt) }}</span> <span class="ssl-muted">server time</span><br>
+                    <span class="ssl-muted">The certificate is renewed at the first daily check with {{ ssl.renew_days }} days or fewer left.</span></td></tr>
+            {% endif %}
+            <tr><th>Daily check</th><td>Every day at {{ '%02d' % ssl.check_hour }}:00 <span class="ssl-muted">server time</span></td></tr>
+            <tr><th>Last check</th>
+                <td>{% if ssl.last_check %}{{ ssl.last_check.strftime(fmt) }}{% else %}<span class="ssl-muted">Never</span>{% endif %}</td></tr>
+            <tr><th>Last renewed</th>
+                <td>{% if ssl.last_renewed %}{{ ssl.last_renewed.strftime(fmt) }}{% else %}<span class="ssl-muted">Not renewed by the script yet</span>{% endif %}</td></tr>
+            <tr><th>Result of the last run</th>
+                <td>{% if ssl.last_result %}<span class="{{ ssl.result_level }}">{{ ssl.last_result }}</span>{% else %}<span class="ssl-muted">No runs yet</span>{% endif %}</td></tr>
+        </table>
+    </div>
+
+    <div class="ssl-card">
+        <h2>Renewal log <span class="ssl-muted" style="font-size:13px;">(latest lines)</span></h2>
+        {% if ssl.log %}
+        <pre class="ssl-log">{{ ssl.log | join('\n') }}</pre>
+        {% else %}
+        <p class="ssl-muted">No log yet. The renewal script has not run on this server.</p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

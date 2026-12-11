@@ -1,4 +1,8 @@
 import os
+import re
+import socket
+import ssl
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Request, Depends, HTTPException, Cookie
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
@@ -79,6 +83,101 @@ async def user_guide_page(
     return templates.TemplateResponse(
         request=request, name="user_guide.htm", context={"section": section}
     )
+
+
+SSL_DOMAIN = "lottie.lot21.org"
+SSL_RENEW_DAYS = 30  # same as RENEW_DAYS in lottie-ssl-renew.sh
+SSL_CHECK_HOUR = 3   # same as OnCalendar=03:00 in lottie-ssl-renew.timer on EC2 (server time, UTC)
+SSL_LOG = "/var/log/lottie-ssl-renew.log"
+_SSL_LOG_LINE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) (.+)$")
+
+
+def _read_live_cert(domain: str):
+    """Fetch the certificate the site is serving, without verifying it, so an expired one still reads."""
+    from cryptography import x509
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    with socket.create_connection((domain, 443), timeout=10) as sock:
+        with ctx.wrap_socket(sock, server_hostname=domain) as tls:
+            return x509.load_der_x509_certificate(tls.getpeercert(binary_form=True))
+
+
+def ssl_next_renewal(expires: datetime, now: datetime) -> datetime:
+    """First daily check (server time) at which the script sees <= SSL_RENEW_DAYS whole days left.
+
+    Mirrors the script: left = floor((expiry - run) / 1 day); renew when left <= SSL_RENEW_DAYS.
+    """
+    run = now.replace(hour=SSL_CHECK_HOUR, minute=0, second=0, microsecond=0)
+    if run <= now:
+        run += timedelta(days=1)
+    while expires - run >= timedelta(days=SSL_RENEW_DAYS + 1):
+        run += timedelta(days=1)
+    return run
+
+
+def ssl_parse_log(lines: List[str]) -> Dict:
+    """Pick the last check, last renewal and last result out of the script's log."""
+    out: Dict = {"last_check": None, "last_renewed": None, "last_result": None, "result_level": None}
+    for line in lines:
+        m = _SSL_LOG_LINE.match(line)
+        if not m:
+            continue  # certbot's own output lines
+        ts, msg = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S"), m.group(2)
+        if msg.startswith(("Certificate expires", "No certificate yet")):
+            out["last_check"] = ts
+            out["last_result"], out["result_level"] = "Checked: not due for renewal yet", "ok"
+        elif msg.startswith("Renewed"):
+            out["last_renewed"] = ts
+            out["last_result"], out["result_level"] = "Renewed successfully", "ok"
+        elif msg.startswith("ERROR"):
+            out["last_result"], out["result_level"] = msg, "bad"
+        elif msg.startswith("Nothing renewed"):
+            out["last_result"], out["result_level"] = "Renewal ran but no new certificate was issued", "warn"
+    return out
+
+
+def ssl_status(domain: str = SSL_DOMAIN) -> Dict:
+    """Everything the SSL status page shows."""
+    now = datetime.now()  # server local time, same clock cron uses
+    info: Dict = {"domain": domain, "renew_days": SSL_RENEW_DAYS, "check_hour": SSL_CHECK_HOUR, "log": []}
+    try:
+        from cryptography.x509.oid import NameOID
+        cert = _read_live_cert(domain)
+        expires = cert.not_valid_after_utc
+        org = [a.value for a in cert.issuer.get_attributes_for_oid(NameOID.ORGANIZATION_NAME)]
+        expires_local = expires.astimezone().replace(tzinfo=None)
+        info.update(
+            issuer=", ".join(org) or cert.issuer.rfc4514_string(),
+            expires=expires,
+            days_left=(expires - datetime.now(timezone.utc)).days,
+            next_renewal=ssl_next_renewal(expires_local, now),
+        )
+    except Exception as e:
+        info["error"] = f"Could not read the certificate: {e}"
+    try:
+        with open(SSL_LOG) as f:
+            lines = f.read().splitlines()
+    except OSError:
+        lines = []  # script not installed yet, or log not readable
+    info["log"] = lines[-15:]
+    info.update(ssl_parse_log(lines))
+    # cron runs once a day; more than 25 hours without a check means it is not running
+    info["check_missing"] = info["last_check"] is None or now - info["last_check"] > timedelta(hours=25)
+    return info
+
+
+@router.get("/ssl-status", response_class=HTMLResponse)
+@require_session_auth(redirect_url="/")
+async def ssl_status_page(
+    request: Request,
+    session_token: Optional[str] = Cookie(default=None),
+    authenticated_user: Optional[Dict] = None
+):
+    """Show when the SSL certificate expires and when auto-renewal kicks in."""
+    from starlette.concurrency import run_in_threadpool
+    info = await run_in_threadpool(ssl_status)
+    return templates.TemplateResponse(request=request, name="ssl_status.htm", context={"ssl": info})
 
 
 @router.post("/settings/api")

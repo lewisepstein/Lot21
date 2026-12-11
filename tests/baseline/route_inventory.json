@@ -166,6 +166,9 @@
   "/user/settings/training-record/{record_id}/versions": [
     "GET"
   ],
+  "/user/ssl-status": [
+    "GET"
+  ],
   "/user/understanding": [
     "GET"
   ],
