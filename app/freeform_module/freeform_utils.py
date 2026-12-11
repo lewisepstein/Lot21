@@ -1520,6 +1520,13 @@ def generate_image(prompt: str, context: Optional[str] = None) -> Optional[str]:
         logger.info(f"Clean image prompt: {full_prompt[:200]}...")
         logger.info(f"Calling Gemini Image API with model: {IMAGE_MODEL_ID}")
 
+        # The model paints invented lettering on signs unless told not to
+        # (QA IM-01); posters and logos that ask for text still get it.
+        full_prompt += (
+            "\n\nDo not add any words, letters, numbers or signage to the image "
+            "unless this request asks for them; any sign in the scene is blank."
+        )
+
         # Generate image
         parts = [types.Part.from_text(text=full_prompt)]
         resp = image_client.models.generate_content(

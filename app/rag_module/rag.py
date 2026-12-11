@@ -1212,7 +1212,8 @@ class RagModule:
             prompt += (
                 f"\n\nLENGTH ASKED FOR IN THIS REQUEST (overrides every length, structure "
                 f"and heading rule above, including saved preferences): write about "
-                f"{word_limit} words in total, and never more than {round(word_limit * 1.1)}. "
+                f"{word_limit} words in total: no fewer than {round(word_limit * 0.9)} and "
+                f"no more than {round(word_limit * 1.1)}. "
                 "If that is too short for the required headings, leave the headings out "
                 "and write plain paragraphs."
             )
