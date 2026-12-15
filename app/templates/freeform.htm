@@ -2126,8 +2126,9 @@ function formatTextContent(text) {
     formatted = formatted.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
     formatted = formatted.replace(/\*(.+?)\*/g, '<em>$1</em>');
 
-    // Convert numbered list items (1. item, 2. item, etc.)
-    formatted = formatted.replace(/^\d+\.\s+(.+)$/gm, '<oli style="margin-left: 20px;">$1</oli>');
+    // Convert numbered list items (1. item, 2. item, etc.). Keep the written number:
+    // bullets between items split them into separate lists, which would all restart at 1
+    formatted = formatted.replace(/^(\d+)\.\s+(.+)$/gm, '<oli value="$1" style="margin-left: 20px;">$2</oli>');
 
     // Convert bullet points
     formatted = formatted.replace(/^\* (.+)$/gm, '<uli style="margin-left: 20px;">$1</uli>');
