@@ -10,7 +10,8 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from typing import Optional, Dict, List
 
 from auth_module.auth_utils import verify_token, require_session_auth
-from pydantic import BaseModel
+from decimal import Decimal
+from pydantic import BaseModel, Field
 
 from agent_module.standing_instructions import (
     get_content_preferences,
@@ -178,6 +179,49 @@ async def ssl_status_page(
     from starlette.concurrency import run_in_threadpool
     info = await run_in_threadpool(ssl_status)
     return templates.TemplateResponse(request=request, name="ssl_status.htm", context={"ssl": info})
+
+
+@router.get("/gemini-balance", response_class=HTMLResponse)
+@require_session_auth(redirect_url="/")
+async def gemini_balance_page(
+    request: Request,
+    session_token: Optional[str] = Cookie(default=None),
+    authenticated_user: Optional[Dict] = None
+):
+    """Estimated Gemini credit left, counted down by every Gemini call Lottie makes."""
+    from starlette.concurrency import run_in_threadpool
+    from service_utils.gemini_billing import balance_summary
+    try:
+        info = await run_in_threadpool(balance_summary)
+    except Exception as e:
+        logger.error(f"Could not load Gemini balance: {e}", exc_info=True)
+        info = {"balance": None, "error": "Could not load the balance. Has the database update (alembic upgrade) been run?"}
+    return templates.TemplateResponse(request=request, name="gemini_balance.htm", context={"g": info})
+
+
+class GeminiBalanceIn(BaseModel):
+    balance_usd: Decimal = Field(ge=0, le=1_000_000, decimal_places=2)
+
+
+@router.post("/gemini-balance")
+@require_session_auth(redirect_url="/")
+async def set_gemini_balance(
+    request: Request,
+    session_token: Optional[str] = Cookie(default=None),
+    authenticated_user: Optional[Dict] = None
+):
+    """Start the count-down again from the balance shown in Google AI Studio."""
+    # Body read here, not as a parameter: the auth decorator's authenticated_user
+    # parameter would make FastAPI expect a wrapped {"body": ...} payload
+    from pydantic import ValidationError
+    from starlette.concurrency import run_in_threadpool
+    from service_utils.gemini_billing import set_balance
+    try:
+        body = GeminiBalanceIn(**(await request.json()))
+    except (ValueError, TypeError, ValidationError):
+        raise HTTPException(status_code=422, detail="Enter a balance between 0 and 1,000,000 dollars.")
+    await run_in_threadpool(set_balance, body.balance_usd, (authenticated_user or {}).get("email", ""))
+    return {"ok": True}
 
 
 @router.post("/settings/api")

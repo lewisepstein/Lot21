@@ -9,6 +9,7 @@ from functools import lru_cache
 import requests
 from dotenv import load_dotenv
 from google import genai
+from service_utils.gemini_billing import track_usage
 from google.genai import types
 from service_utils.ai_models import (
     IMAGE_MODEL_ID,
@@ -608,7 +609,7 @@ class RagModule:
         if not text_api_key:
             print("WARNING: GEMINI_TEXT_API_KEY not set in environment")
         # One client serves writing, the backup model and web-grounded research
-        self.text_client = genai.Client(api_key=text_api_key)
+        self.text_client = track_usage(genai.Client(api_key=text_api_key))
         self.search_client = self.text_client
         self.text_model_id = TEXT_MODEL_ID
         # Backup model — used only when the primary fails or returns empty
@@ -620,9 +621,9 @@ class RagModule:
         if not image_api_key:
             print("WARNING: GEMINI_IMAGE_API_KEY not set in environment")
         print(f"Image model: {IMAGE_MODEL_ID}")
-        self.image_client = genai.Client(
+        self.image_client = track_usage(genai.Client(
             api_key=image_api_key, http_options={"api_version": "v1beta"}
-        )
+        ))
 
     # ---------------- CONTEXT ----------------
     @lru_cache(maxsize=CACHE_SIZE)

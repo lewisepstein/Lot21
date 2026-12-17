@@ -15,6 +15,7 @@ from models.attachments import PromptAttachments
 from models.freeform_projects import FreeFormProject
 from models.freeform_chat import FreeFormChat
 from models.wordpress_publish import WordPressPublishLog, WPPublishStatusEnum
+from models.gemini_billing import GeminiBalance, GeminiUsage
 
 __all__ = [
     "Base",

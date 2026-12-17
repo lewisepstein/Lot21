@@ -15,6 +15,7 @@ import pdfplumber
 import PyPDF2
 from dotenv import load_dotenv
 from google import genai
+from service_utils.gemini_billing import track_usage
 from google.genai import types
 from agent_module.standing_instructions import (
     get_content_preferences,
@@ -85,7 +86,7 @@ FREEFORM_FALLBACK_MODEL_ID = TEXT_MODEL_FALLBACK_ID
 TEXT_MAX_OUTPUT_TOKENS = 32768
 text_client = None
 if GEMINI_API_KEY:
-    text_client = genai.Client(api_key=GEMINI_API_KEY)
+    text_client = track_usage(genai.Client(api_key=GEMINI_API_KEY))
     logger.info(f"Free Form module using text model: {FREEFORM_MODEL_ID}")
 else:
     logger.warning("GEMINI_TEXT_API_KEY not set - Free Form AI will not work")
@@ -157,10 +158,10 @@ def fetch_web_context(user_message: str) -> Tuple[str, List[Dict]]:
     if not topic:
         return "", []
     try:
-        client = genai.Client(
+        client = track_usage(genai.Client(
             api_key=GEMINI_API_KEY,
             http_options={"timeout": WEB_SEARCH_TIMEOUT_SEC * 1000},
-        )
+        ))
         # One overall limit for the search and its link checks, as in Lot21 AI
         future = _web_search_executor.submit(fetch_live_web_data, client, FREEFORM_MODEL_ID, topic)
         return future.result(timeout=WEB_SEARCH_TIMEOUT_SEC)
@@ -174,9 +175,9 @@ GEMINI_IMAGE_API_KEY = os.getenv("GEMINI_IMAGE_API_KEY")
 
 if GEMINI_IMAGE_API_KEY and IMAGE_MODEL_ID:
     try:
-        image_client = genai.Client(
+        image_client = track_usage(genai.Client(
             api_key=GEMINI_IMAGE_API_KEY, http_options={"api_version": "v1beta"}
-        )
+        ))
         logger.info(f"Free Form module using image model: {IMAGE_MODEL_ID}")
     except Exception as e:
         logger.error(f"Failed to initialize image client: {str(e)}")

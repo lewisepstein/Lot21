@@ -84,6 +84,10 @@
   "/user/freeform/projects/{project_id}/chat": [
     "GET"
   ],
+  "/user/gemini-balance": [
+    "GET",
+    "POST"
+  ],
   "/user/get_page/{page_id}": [
     "GET"
   ],

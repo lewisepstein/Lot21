@@ -1,0 +1,135 @@
+{% extends "base.htm" %}
+
+{% block title %}Gemini Balance - Lottie{% endblock %}
+{% block nav_settings %}active{% endblock %}
+{% block page_title %}Gemini Balance{% endblock %}
+{% block page_subtitle %}Estimated Google credit left after each AI request{% endblock %}
+
+{% block extra_styles %}
+.gb { max-width: 980px; color: var(--text-primary); font-size: 14px; }
+.gb-back { display: inline-block; margin-bottom: 16px; color: var(--text-secondary); text-decoration: none; }
+.gb-back:hover { color: var(--accent-green); }
+.gb-card { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 20px 24px; margin-bottom: 18px; }
+.gb-card h2 { font-size: 18px; margin: 0 0 10px; }
+.gb-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin-bottom: 18px; }
+.gb-stat { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 16px 18px; }
+.gb-stat .label { color: var(--text-secondary); font-size: 12px; text-transform: uppercase; letter-spacing: .5px; }
+.gb-stat .value { font-size: 24px; font-weight: 700; margin-top: 6px; }
+.gb-stat .sub { color: var(--text-secondary); font-size: 12px; margin-top: 4px; }
+.gb-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.gb-table th, .gb-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+.gb-table th { color: var(--text-secondary); font-weight: 600; }
+.gb-table td.num, .gb-table th.num { text-align: right; }
+.ok { color: var(--accent-green); }
+.warn { color: #ffc107; }
+.bad { color: #ff5c5c; }
+.gb-alert { padding: 10px 14px; border-radius: 8px; margin: 0 0 18px; }
+.gb-alert.bad { background: rgba(255,92,92,0.1); border: 1px solid rgba(255,92,92,0.4); }
+.gb-alert.warn { background: rgba(255,193,7,0.08); border: 1px solid rgba(255,193,7,0.4); }
+.gb-muted { color: var(--text-secondary); }
+.gb-form { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.gb-form input { background: var(--bg-primary, #0b0f17); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 8px; padding: 8px 12px; width: 160px; }
+.gb-form button { background: var(--accent-green); color: #0b1a14; border: none; border-radius: 8px; padding: 8px 16px; font-weight: 600; cursor: pointer; }
+.gb-table-wrap { overflow-x: auto; }
+{% endblock %}
+
+{% block content %}
+{% set fmt = '%d %b %Y, %H:%M' %}
+<div class="gb">
+    <a href="/user/settings" class="gb-back"><i class="bi bi-arrow-left"></i> Back to Agent Settings</a>
+
+    {% if g.error %}
+    <div class="gb-alert bad">{{ g.error }}</div>
+    {% elif g.balance is none %}
+    <div class="gb-alert warn">No balance entered yet. Enter the balance shown in Google AI Studio below to start tracking.</div>
+    {% elif g.remaining <= 0 %}
+    <div class="gb-alert bad">The estimated balance has run out. Check the real balance in Google AI Studio and top up if needed.</div>
+    {% elif g.low %}
+    <div class="gb-alert warn">The estimated balance is below ${{ '%.2f' % g.low_threshold }}. Consider topping up in Google AI Studio.</div>
+    {% endif %}
+
+    {% if g.balance is not none %}
+    {% set level = 'bad' if g.remaining <= 0 else ('warn' if g.low else 'ok') %}
+    <div class="gb-stats">
+        <div class="gb-stat"><div class="label">Remaining (estimate)</div>
+            <div class="value {{ level }}">${{ '%.2f' % g.remaining }}</div>
+            <div class="sub">of ${{ '%.2f' % g.balance }} entered</div></div>
+        <div class="gb-stat"><div class="label">Used since then</div>
+            <div class="value">${{ '%.4f' % g.spent }}</div>
+            <div class="sub">{{ g.calls }} AI requests, {{ g.images }} images</div></div>
+        <div class="gb-stat"><div class="label">Used today</div>
+            <div class="value">${{ '%.4f' % g.today }}</div>
+            <div class="sub">since 00:00 UTC</div></div>
+        <div class="gb-stat"><div class="label">Balance entered</div>
+            <div class="value" style="font-size:16px;">{{ g.set_on.strftime(fmt) }}</div>
+            <div class="sub">{{ g.set_by or '' }}</div></div>
+    </div>
+    {% endif %}
+
+    <div class="gb-card">
+        <h2>Update balance from Google AI Studio</h2>
+        <p class="gb-muted" style="margin:0 0 10px;">Open Google AI Studio, copy the current balance and enter it here. Lottie counts down from it after every AI request. Re-enter it now and then to correct the estimate.</p>
+        <form class="gb-form" id="gbForm">
+            <span>$</span><input type="number" id="gbBalance" min="0" max="1000000" step="0.01" required placeholder="e.g. 50.00">
+            <button type="submit">Save balance</button>
+            <span id="gbMsg" class="gb-muted"></span>
+        </form>
+    </div>
+
+    {% if g.by_model %}
+    <div class="gb-card">
+        <h2>Usage by AI model</h2>
+        <table class="gb-table">
+            <tr><th>Model</th><th class="num">Requests</th><th class="num">Images</th><th class="num">Cost (USD)</th></tr>
+            {% for m in g.by_model %}
+            <tr><td>{{ m.model }}</td><td class="num">{{ m.calls }}</td><td class="num">{{ m.images }}</td><td class="num">${{ '%.4f' % m.cost }}</td></tr>
+            {% endfor %}
+        </table>
+    </div>
+    {% endif %}
+
+    {% if g.recent %}
+    <div class="gb-card">
+        <h2>Latest AI requests</h2>
+        <div class="gb-table-wrap">
+        <table class="gb-table">
+            <tr><th>Time (UTC)</th><th>Model</th><th class="num">Input tokens</th><th class="num">Output tokens</th><th class="num">Images</th><th class="num">Cost</th><th class="num">Balance after</th></tr>
+            {% for r in g.recent %}
+            <tr><td>{{ r.created_on.strftime(fmt) }}</td><td>{{ r.model }}</td>
+                <td class="num">{{ r.prompt_tokens }}</td><td class="num">{{ r.output_tokens + r.image_tokens }}</td>
+                <td class="num">{{ r.images }}</td><td class="num">${{ '%.4f' % r.cost_usd }}</td>
+                <td class="num">${{ '%.2f' % r.balance_after }}</td></tr>
+            {% endfor %}
+        </table>
+        </div>
+    </div>
+    {% endif %}
+
+    <p class="gb-muted" style="font-size:12px;">This is an estimate made from the token counts Google returns with each reply and Google's published prices.
+    It does not include use outside Lottie (for example testing in AI Studio), Google Search fees after the free 5,000 searches a month,
+    or price changes Google makes later. Google's own figures in AI Studio are the final word.</p>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.getElementById('gbForm').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    const msg = document.getElementById('gbMsg');
+    const value = document.getElementById('gbBalance').value;
+    msg.textContent = 'Saving...';
+    try {
+        const res = await fetch('/user/gemini-balance', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ balance_usd: value }),
+            credentials: 'same-origin'
+        });
+        if (!res.ok || res.redirected) throw new Error();
+        window.location.reload();
+    } catch (err) {
+        msg.textContent = 'Could not save. Please check the amount and try again.';
+    }
+});
+</script>
+{% endblock %}
