@@ -1,12 +1,14 @@
 """Utility functions for Free Form AI module."""
 
 import base64
+from contextlib import nullcontext
+import hashlib
 import io
 import json
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Tuple
 
 import docx
@@ -15,7 +17,7 @@ import pdfplumber
 import PyPDF2
 from dotenv import load_dotenv
 from google import genai
-from service_utils.gemini_billing import track_usage
+from service_utils.gemini_billing import in_context, labelled, optimised, record_cache_cost, track_usage, usage_label
 from google.genai import types
 from agent_module.standing_instructions import (
     get_content_preferences,
@@ -107,15 +109,73 @@ def _as_part(item):
     return item
 
 
-def generate_with_model_fallback(content, generation_config, system_instruction=None):
+# Explicit Gemini cache for the stable start of long Free Form chats. Google bills
+# cached tokens at 10% of the input price plus a small storage fee for the TTL.
+CACHE_TTL_SECONDS = 900
+# ~4,096 tokens (Google's cache minimum) at Gemini's ~6 characters per token
+CACHE_MIN_CHARS = 30000
+
+
+def _chat_cache(system_instruction, prefix):
+    """Name of a live Gemini cache holding system_instruction + prefix, created if
+    needed. None on any failure: the caller then sends the request normally."""
+    key = hashlib.sha256(f"{FREEFORM_MODEL_ID}\n{system_instruction}\n{prefix}".encode()).hexdigest()[:64]
+    try:
+        # ponytail: one list call a turn; keep names in a shared table if latency matters
+        soon = datetime.now(timezone.utc) + timedelta(seconds=60)
+        for cache in text_client.caches.list():
+            if cache.display_name == key and cache.expire_time and cache.expire_time > soon:
+                return cache.name
+        cache = text_client.caches.create(
+            model=FREEFORM_MODEL_ID,
+            config=types.CreateCachedContentConfig(
+                display_name=key,
+                system_instruction=system_instruction,
+                contents=[prefix],
+                ttl=f"{CACHE_TTL_SECONDS}s",
+            ),
+        )
+        tokens = getattr(cache.usage_metadata, "total_token_count", 0) or 0
+        record_cache_cost(FREEFORM_MODEL_ID, tokens, CACHE_TTL_SECONDS)
+        return cache.name
+    except Exception as e:
+        logger.warning(f"Gemini chat cache unavailable, sending in full: {e}")
+        return None
+
+
+def generate_with_model_fallback(content, generation_config, system_instruction=None, cache_prefix=None,
+                                 fallback_text=None):
     """
     Generate on the primary freeform model; silently retry once on the backup
     model if the primary fails or returns an empty/blocked response.
+    With cache_prefix (the start of the prompt text), that start and the system
+    instruction are read from a Gemini cache; the model sees the same text. If the
+    cache cannot be used, fallback_text (the previous setup's prompt) is sent instead.
     """
     contents = [_as_part(c) for c in content] if isinstance(content, list) else content
     config = types.GenerateContentConfig(
         system_instruction=system_instruction, **generation_config
     )
+    text = content[0] if isinstance(content, list) else content
+    if cache_prefix and isinstance(text, str) and text.startswith(cache_prefix + "\n\n"):
+        cache_name = _chat_cache(system_instruction, cache_prefix)
+        if cache_name:
+            rest = text[len(cache_prefix) + 2 :]
+            try:
+                response = text_client.models.generate_content(
+                    model=FREEFORM_MODEL_ID,
+                    contents=[rest] + (contents[1:] if isinstance(content, list) else []),
+                    config=types.GenerateContentConfig(cached_content=cache_name, **generation_config),
+                )
+                if _response_text_or_empty(response).strip():
+                    return response
+            except Exception as e:
+                logger.warning(f"Cached request failed ({e}); sending in full")
+    if cache_prefix and fallback_text is not None:
+        # Cache not used: send the previous setup's request, which costs what it always did
+        plain = [fallback_text] + content[1:] if isinstance(content, list) else fallback_text
+        with optimised(1.0):
+            return generate_with_model_fallback(plain, generation_config, system_instruction)
     try:
         response = text_client.models.generate_content(
             model=FREEFORM_MODEL_ID, contents=contents, config=config
@@ -139,6 +199,7 @@ def generate_with_model_fallback(content, generation_config, system_instruction=
 _web_search_executor = ThreadPoolExecutor(max_workers=4)
 
 
+@labelled("Free Form web search")
 def fetch_web_context(user_message: str) -> Tuple[str, List[Dict]]:
     """
     Live Google-grounded research for prompts that ask for current facts,
@@ -163,7 +224,7 @@ def fetch_web_context(user_message: str) -> Tuple[str, List[Dict]]:
             http_options={"timeout": WEB_SEARCH_TIMEOUT_SEC * 1000},
         ))
         # One overall limit for the search and its link checks, as in Lot21 AI
-        future = _web_search_executor.submit(fetch_live_web_data, client, FREEFORM_MODEL_ID, topic)
+        future = _web_search_executor.submit(in_context(fetch_live_web_data), client, FREEFORM_MODEL_ID, topic)
         return future.result(timeout=WEB_SEARCH_TIMEOUT_SEC)
     except Exception as e:
         logger.warning(f"Free Form live web search failed ({type(e).__name__}: {e})")
@@ -1166,6 +1227,7 @@ _REFERS_TO_EARLIER_RE = re.compile(
 )
 
 
+@labelled("Free Form image check")
 def wants_new_image(message: str) -> bool:
     """
     In Image mode a prompt works on the project's latest image unless it asks
@@ -1274,6 +1336,7 @@ def find_last_generated_image(chat_history: Optional[List[Dict]]) -> Optional[st
     return None
 
 
+@labelled("Free Form image")
 def edit_image(prompt: str, image_data: bytes, mime_type: str) -> Optional[str]:
     """Edit an image using Gemini Image API with the uploaded image + instruction. Returns data URL."""
     logger.info("=== edit_image() called ===")
@@ -1329,6 +1392,7 @@ def edit_image(prompt: str, image_data: bytes, mime_type: str) -> Optional[str]:
         return None
 
 
+@labelled("Free Form image")
 def generate_image(prompt: str, context: Optional[str] = None) -> Optional[str]:
     """Generate an image using Gemini Image API and return data URL."""
     logger.info("=== generate_image() called ===")
@@ -2580,16 +2644,20 @@ def generate_ai_response(
 
         # Build conversation history for context (filter out base64 image data to avoid token overflow)
         conversation_parts = []
+        cache_prefix = None
+        extra_chars = extra_parts = 0
         total_history_chars = 0
         MAX_HISTORY_CHARS = 500000  # ~125K tokens safety limit for history
 
         if chat_history:
-            # Add previous messages for context (limit to last 10 messages to avoid token limits)
-            recent_history = (
-                chat_history[-10:] if len(chat_history) > 10 else chat_history
-            )
-
-            for msg in recent_history:
+            # Long chats: the window start moves in steps of 10, not one message a
+            # turn, so its first 10 messages stay identical for several turns and
+            # go into a Gemini cache (billed at the cached rate). Always the last
+            # 10 messages, at most 19. Short chats keep the plain last 10: Google
+            # will not cache under ~4,096 tokens and extra messages would cost more.
+            start = max(0, (len(chat_history) - 10) // 10 * 10)
+            window = []
+            for msg in chat_history[start:]:
                 role = msg.get("role", "USER")
                 content = msg.get("content", "")
                 content_type = msg.get("content_type", "TEXT")
@@ -2603,7 +2671,18 @@ def generate_ai_response(
                     content = "[Generated image]"
                 elif content and len(content) > 50000:
                     content = content[:50000] + "... [truncated]"
+                window.append((role, content or ""))
 
+            block_chars = sum(len(c) for _, c in window[:10])
+            # Too short to cache, or too long to send whole: plain last 10
+            if (block_chars < CACHE_MIN_CHARS or len(window) < 10
+                    or sum(len(c) for _, c in window) > MAX_HISTORY_CHARS):
+                block_chars = 0
+                window = window[-10:]
+            history_parts = []
+
+            # Newest first, so an oversized history drops its oldest messages
+            for role, content in reversed(window):
                 # Check total history size to prevent token overflow
                 if total_history_chars + len(content) > MAX_HISTORY_CHARS:
                     logger.warning(
@@ -2614,9 +2693,19 @@ def generate_ai_response(
                 total_history_chars += len(content)
 
                 if role == "USER":
-                    conversation_parts.append(f"User: {content}")
+                    history_parts.append(f"User: {content}")
                 elif role == "ASSISTANT":
-                    conversation_parts.append(f"Assistant: {content}")
+                    history_parts.append(f"Assistant: {content}")
+
+            conversation_parts.extend(reversed(history_parts))
+            # Cache only when nothing was dropped, so the block is exactly those messages
+            # (under 10 messages the block still changes every turn: nothing to reuse)
+            if block_chars and len(window) >= 10 and len(history_parts) == len(window):
+                cache_prefix = "\n\n".join(conversation_parts[:10])
+                # Without the optimisation only the newest 10 were sent: the older
+                # ones are extra input, counted for the Usage Review's saving
+                extra_parts = len(window) - 10
+                extra_chars = sum(len(p) + 2 for p in conversation_parts[:extra_parts])
 
         # Process attachments to add context
         attachment_context = ""
@@ -2636,17 +2725,6 @@ def generate_ai_response(
                 f"Only give a web address that appears in this data; never construct one]:\n{live_facts}"
             )
 
-        # Add the current user message
-        conversation_parts.append(f"User: {user_message}")
-
-        # Create the full prompt
-        full_prompt = "\n\n".join(conversation_parts)
-
-        # System instruction for free-form mode. The model has no clock — without
-        # the date line it states dates from its training data as "today".
-        # (Plain concatenation, NOT an f-string: the text below contains literal
-        # {"action"} braces that would break f-string parsing.)
-        current_date_line = datetime.now().strftime("Today's date is %A, %B %d, %Y.")
         if live_facts:
             internet_rule = (
                 "Live web data from a Google Search made for this request is included in the "
@@ -2660,6 +2738,19 @@ def generate_ai_response(
                 "you cannot fetch live data and that any figures you mention may be outdated — "
                 "never present invented numbers as today's real values."
             )
+        # Add the current user message
+        conversation_parts.append(f"User: {user_message}")
+
+        # Create the full prompt
+        full_prompt = "\n\n".join(conversation_parts)
+        # The previous setup's request (last 10 messages), sent if the cache fails
+        plain_prompt = "\n\n".join(conversation_parts[extra_parts:])
+
+        # System instruction for free-form mode. The model has no clock — without
+        # the date line it states dates from its training data as "today".
+        # (Plain concatenation, NOT an f-string: the text below contains literal
+        # {"action"} braces that would break f-string parsing.)
+        current_date_line = datetime.now().strftime("Today's date is %A, %B %d, %Y.")
         system_instruction = (
             current_date_line
             + " Always use this as the current date.\n"
@@ -2726,77 +2817,87 @@ Write naturally with proper paragraphs, line breaks, and use bullet/numbered lis
             f"Generating AI text response for message: {user_message[:50]}... (prompt size: {len(full_prompt)} chars)"
         )
 
-        # Check if we have image attachments - use multimodal generation
-        image_attachments = [
-            att
-            for att in (attachments or [])
-            if (att.type if hasattr(att, "type") else att.get("type", "")).startswith(
-                "image/"
-            )
-        ]
+        # Long chats: record what the request would have used without the cache change
+        baseline = (
+            optimised(1 - extra_chars / (len(full_prompt) + len(system_instruction)))
+            if cache_prefix else nullcontext()
+        )
+        with baseline:
+            # Check if we have image attachments - use multimodal generation
+            image_attachments = [
+                att
+                for att in (attachments or [])
+                if (att.type if hasattr(att, "type") else att.get("type", "")).startswith(
+                    "image/"
+                )
+            ]
 
-        if image_attachments:
-            logger.info(
-                f"Processing {len(image_attachments)} image attachment(s) with multimodal model"
-            )
+            if image_attachments:
+                logger.info(
+                    f"Processing {len(image_attachments)} image attachment(s) with multimodal model"
+                )
 
-            # Build multimodal content with text + images
-            content_parts = [full_prompt]
+                # Build multimodal content with text + images
+                content_parts = [full_prompt]
 
-            for img_att in image_attachments:
-                try:
-                    # Handle both dict and Pydantic model
-                    img_data_b64 = (
-                        img_att.data
-                        if hasattr(img_att, "data")
-                        else img_att.get("data", "")
-                    )
-                    img_type = (
-                        img_att.type
-                        if hasattr(img_att, "type")
-                        else img_att.get("type", "image/png")
-                    )
-                    img_name = (
-                        img_att.name
-                        if hasattr(img_att, "name")
-                        else img_att.get("name", "image")
-                    )
+                for img_att in image_attachments:
+                    try:
+                        # Handle both dict and Pydantic model
+                        img_data_b64 = (
+                            img_att.data
+                            if hasattr(img_att, "data")
+                            else img_att.get("data", "")
+                        )
+                        img_type = (
+                            img_att.type
+                            if hasattr(img_att, "type")
+                            else img_att.get("type", "image/png")
+                        )
+                        img_name = (
+                            img_att.name
+                            if hasattr(img_att, "name")
+                            else img_att.get("name", "image")
+                        )
 
-                    # Decode base64 image data
-                    img_data = base64.b64decode(img_data_b64)
-                    # Add image part (Gemini will analyze the image with the text prompt)
-                    content_parts.append({"mime_type": img_type, "data": img_data})
-                    logger.info(f"Added image: {img_name}")
-                except Exception as e:
-                    img_name = (
-                        img_att.name
-                        if hasattr(img_att, "name")
-                        else img_att.get("name", "image")
-                    )
-                    logger.error(f"Failed to process image {img_name}: {str(e)}")
+                        # Decode base64 image data
+                        img_data = base64.b64decode(img_data_b64)
+                        # Add image part (Gemini will analyze the image with the text prompt)
+                        content_parts.append({"mime_type": img_type, "data": img_data})
+                        logger.info(f"Added image: {img_name}")
+                    except Exception as e:
+                        img_name = (
+                            img_att.name
+                            if hasattr(img_att, "name")
+                            else img_att.get("name", "image")
+                        )
+                        logger.error(f"Failed to process image {img_name}: {str(e)}")
 
-            response = generate_with_model_fallback(
-                content_parts,
-                generation_config={
-                    "temperature": 0.9,
-                    "top_p": 0.95,
-                    "top_k": 40,
-                    "max_output_tokens": TEXT_MAX_OUTPUT_TOKENS,
-                },
-                system_instruction=system_instruction,
-            )
-        else:
-            # Standard text-only generation
-            response = generate_with_model_fallback(
-                full_prompt,
-                generation_config={
-                    "temperature": 0.9,
-                    "top_p": 0.95,
-                    "top_k": 40,
-                    "max_output_tokens": TEXT_MAX_OUTPUT_TOKENS,
-                },
-                system_instruction=system_instruction,
-            )
+                response = generate_with_model_fallback(
+                    content_parts,
+                    generation_config={
+                        "temperature": 0.9,
+                        "top_p": 0.95,
+                        "top_k": 40,
+                        "max_output_tokens": TEXT_MAX_OUTPUT_TOKENS,
+                    },
+                    system_instruction=system_instruction,
+                    cache_prefix=cache_prefix,
+                    fallback_text=plain_prompt,
+                )
+            else:
+                # Standard text-only generation
+                response = generate_with_model_fallback(
+                    full_prompt,
+                    generation_config={
+                        "temperature": 0.9,
+                        "top_p": 0.95,
+                        "top_k": 40,
+                        "max_output_tokens": TEXT_MAX_OUTPUT_TOKENS,
+                    },
+                    system_instruction=system_instruction,
+                    cache_prefix=cache_prefix,
+                    fallback_text=plain_prompt,
+                )
 
         ai_response = _response_text_or_empty(response)
         if not ai_response.strip():
@@ -2874,14 +2975,15 @@ def chat_completion(
             chat_history, _ = get_chat_history(project_id)
 
         # Generate AI response (text and/or image)
-        ai_response_text, image_url, content_type = generate_ai_response(
-            user_message,
-            chat_history,
-            attachments,
-            mode=mode,
-            standing_instructions=standing_instructions_block(user_id),
-            include_sources=get_content_preferences(user_id)["include_sources"],
-        )
+        with usage_label("Free Form chat", user_message):
+            ai_response_text, image_url, content_type = generate_ai_response(
+                user_message,
+                chat_history,
+                attachments,
+                mode=mode,
+                standing_instructions=standing_instructions_block(user_id),
+                include_sources=get_content_preferences(user_id)["include_sources"],
+            )
         logger.info(
             f"Generated response - content_type: {content_type}, has_image_url: {image_url is not None}"
         )

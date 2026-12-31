@@ -85,3 +85,13 @@ def test_image_part_without_mime_type_is_still_recorded(monkeypatch):
     part = NS(inline_data=NS(mime_type=None))
     gb.record_usage("gemini-nano-banana-2.1", NS(usage_metadata=_usage(), candidates=[NS(content=NS(parts=[part]))]))
     assert len(stored) == 1 and stored[0]["images"] == 0
+
+
+def test_cache_cost_is_creation_plus_storage(monkeypatch):
+    stored = []
+    monkeypatch.setattr(gb, "PostgresDB", lambda: NS(create=lambda table, data: stored.append(data)))
+    gb.record_cache_cost("gemini-3.8-flash", 1_000_000, 900)
+    rate_in = gb._rates("gemini-3.8-flash", date.today())[0]
+    storage = 1.00 if date.today() >= date(2027, 1, 1) else 0.50
+    assert stored[0]["cost_usd"] == Decimal(str(round(rate_in + storage / 4, 6)))
+    assert stored[0]["model"] == "gemini-3.8-flash (cache)"

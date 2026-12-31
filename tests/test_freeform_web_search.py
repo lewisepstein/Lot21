@@ -11,7 +11,7 @@ def ff(monkeypatch):
 
     seen = {}
 
-    def fake_generate(content, generation_config, system_instruction=None):
+    def fake_generate(content, generation_config, system_instruction=None, **_):
         seen["prompt"] = content
         seen["system"] = system_instruction
         return types.SimpleNamespace(text="Here is the answer.")
@@ -128,7 +128,7 @@ def test_text_mode_does_not_claim_an_image(monkeypatch):
     monkeypatch.setattr(fu, "fetch_web_context", lambda msg: ("", []))
     monkeypatch.setattr(
         fu, "generate_with_model_fallback",
-        lambda content, generation_config, system_instruction=None: seen.update(s=system_instruction) or types.SimpleNamespace(text="ok"),
+        lambda content, generation_config, system_instruction=None, **_: seen.update(s=system_instruction) or types.SimpleNamespace(text="ok"),
     )
     fu.generate_ai_response("Create an image of a solar farm", mode="text")
     assert "never say you have generated" in seen["s"]

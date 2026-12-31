@@ -1,0 +1,211 @@
+{% extends "base.htm" %}
+
+{% block title %}Usage Review - Lottie{% endblock %}
+{% block nav_settings %}active{% endblock %}
+{% block page_title %}Usage Review{% endblock %}
+{% block page_subtitle %}Where the Gemini credit goes, worked out live from every AI request{% endblock %}
+
+{% block extra_styles %}
+.gb { max-width: 1100px; color: var(--text-primary); font-size: 14px; }
+.gb-back { display: inline-block; margin-bottom: 16px; color: var(--text-secondary); text-decoration: none; }
+.gb-back:hover { color: var(--accent-green); }
+.gb-card { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 20px 24px; margin-bottom: 18px; }
+.gb-card h2 { font-size: 18px; margin: 0 0 4px; }
+.gb-card .hint { color: var(--text-secondary); font-size: 12px; margin: 0 0 12px; }
+.gb-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: 18px; }
+.gb-stat { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 16px 18px; }
+.gb-stat .label { color: var(--text-secondary); font-size: 12px; text-transform: uppercase; letter-spacing: .5px; }
+.gb-stat .value { font-size: 24px; font-weight: 700; margin-top: 6px; }
+.gb-stat .sub { color: var(--text-secondary); font-size: 12px; margin-top: 4px; }
+.gb-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.gb-table th, .gb-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,0.08); vertical-align: top; }
+.gb-table th { color: var(--text-secondary); font-weight: 600; }
+.gb-table td.num, .gb-table th.num { text-align: right; white-space: nowrap; }
+.gb-table-wrap { overflow-x: auto; }
+.gb-muted { color: var(--text-secondary); }
+.gb-alert { padding: 10px 14px; border-radius: 8px; margin: 0 0 18px; background: rgba(255,92,92,0.1); border: 1px solid rgba(255,92,92,0.4); }
+.ok { color: var(--accent-green); }
+.periods { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; align-items: center; }
+.periods a { padding: 6px 14px; border-radius: 20px; border: 1px solid var(--border-color); color: var(--text-secondary); text-decoration: none; font-size: 13px; }
+.periods a.on { background: var(--accent-green); color: #0b1a14; border-color: var(--accent-green); font-weight: 600; }
+.periods .updated { margin-left: auto; color: var(--text-secondary); font-size: 12px; }
+.split { display: flex; height: 8px; border-radius: 4px; overflow: hidden; min-width: 120px; background: rgba(255,255,255,0.06); }
+.split .in { background: #4da3ff; } .split .out { background: var(--accent-green); } .split .img { background: #c58bff; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; margin-right: 14px; font-size: 12px; color: var(--text-secondary); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.bar { height: 10px; border-radius: 3px; background: var(--accent-green); min-width: 2px; }
+.insights { margin: 0; padding-left: 18px; } .insights li { margin: 6px 0; }
+.prompt { max-width: 380px; color: var(--text-secondary); }
+.feat td:first-child { min-width: 170px; }
+.chg { display: block; font-size: 12px; margin-top: 4px; color: var(--text-secondary); }
+.chg.good { color: var(--accent-green); } .chg.bad { color: #ffc107; }
+.gb-form { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.gb-form select { background: var(--bg-primary, #0b0f17); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 8px; padding: 8px 12px; }
+.gb-form button { background: var(--accent-green); color: #0b1a14; border: none; border-radius: 8px; padding: 8px 16px; font-weight: 600; cursor: pointer; }
+.feat .split { min-width: 90px; }
+{% endblock %}
+
+{% block content %}
+{% set fmt = '%d %b %Y, %H:%M' %}
+{# Change on the previous period. up_is_good: True for savings, False for spend, None for neutral counts #}
+{% macro chg(v, up_is_good=False, short=False) -%}
+{% if u.prev is defined and v is not none %}
+{% set cls = '' if up_is_good is none else ('good' if (v > 0) == up_is_good else 'bad') %}
+<span class="chg {{ cls if v|abs >= 0.5 else '' }}">{{ '%+.0f' % v }}%{% if not short %} vs {{ u.prev_label }}{% endif %}</span>
+{%- endif %}
+{%- endmacro %}
+<div class="gb">
+    <a href="/user/settings" class="gb-back"><i class="bi bi-arrow-left"></i> Back to Agent Settings</a>
+
+    <div class="periods">
+        {% for key, label in u.periods.items() %}
+        <a href="/user/usage-review?period={{ key }}" class="{{ 'on' if key == u.period else '' }}">{{ label }}</a>
+        {% endfor %}
+        {% if u.updated %}<span class="updated">Updated {{ u.updated.strftime('%H:%M:%S') }} UTC · refreshes every minute</span>{% endif %}
+    </div>
+
+    {% if u.no_balance %}
+    <div class="gb-alert" style="background: rgba(255,193,7,0.08); border-color: rgba(255,193,7,0.4);">No balance has been entered on the Gemini Balance page yet, so this shows all time.</div>
+    {% endif %}
+    {% if u.error %}
+    <div class="gb-alert">{{ u.error }}</div>
+    {% elif not u.total %}
+    <div class="gb-card"><p class="gb-muted" style="margin:0;">No AI requests in this period yet.</p></div>
+    {% else %}
+
+    <div class="gb-stats">
+        <div class="gb-stat"><div class="label">Spent</div>
+            <div class="value">${{ '%.2f' % u.total }}</div>
+            <div class="sub">{{ 'All time' if u.no_balance else u.periods[u.period] }}{% if u.since %}, from {{ u.since.strftime('%d %b %Y') }}{% endif %}</div>
+            {{ chg(u.change.total) if u.prev is defined }}
+            {% if u.prev is defined and u.change.total is none %}<span class="chg">Nothing to compare with: no usage in {{ u.prev_label }}</span>{% endif %}</div>
+        <div class="gb-stat"><div class="label">AI requests</div>
+            <div class="value">{{ u.calls }}</div>
+            <div class="sub">{{ u.images }} images</div>
+            {{ chg(u.change.calls, none) if u.prev is defined }}</div>
+        <div class="gb-stat"><div class="label">Average per request</div>
+            <div class="value">${{ '%.4f' % u.avg_cost }}</div>
+            <div class="sub">all features</div>
+            {{ chg(u.change.avg_cost) if u.prev is defined }}</div>
+        <div class="gb-stat"><div class="label">Saved by optimisation</div>
+            <div class="value {{ 'ok' if u.saved > 0 else '' }}">${{ '%.3f' % u.saved }}</div>
+            <div class="sub">{{ '%.0f' % u.saved_pct }}% less than without it</div>
+            {{ chg(u.change.saved, true) if u.prev is defined }}</div>
+    </div>
+
+    <div class="gb-card">
+        <h2>Cost with and without optimisation</h2>
+        <p class="hint">"Without optimisation" is what the same requests would have cost with Lottie's previous setup:
+        the last 10 chat messages and no cache, at Google's full price. "Actual" is what they cost, including the cache's own fees.</p>
+        <div class="gb-stats" style="margin-bottom:0;">
+            <div class="gb-stat"><div class="label">Without optimisation</div>
+                <div class="value">${{ '%.3f' % u.baseline }}</div><div class="sub">estimate</div></div>
+            <div class="gb-stat"><div class="label">Actual cost</div>
+                <div class="value">${{ '%.3f' % u.total }}</div><div class="sub">incl. ${{ '%.3f' % u.cache_fees }} cache fees</div></div>
+            <div class="gb-stat"><div class="label">Saved</div>
+                <div class="value {{ 'ok' if u.saved > 0 else '' }}">${{ '%.3f' % u.saved }}</div>
+                <div class="sub">{{ '%.0f' % u.saved_pct }}% of the cost without optimisation</div></div>
+        </div>
+    </div>
+
+    {% if u.insights %}
+    <div class="gb-card">
+        <h2>What stands out</h2>
+        <p class="hint">Worked out from the figures below each time the page loads.</p>
+        <ul class="insights">{% for line in u.insights %}<li>{{ line }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+
+    <div class="gb-card">
+        <h2>Cost by feature</h2>
+        <p class="hint">Which parts of Lottie use the credit, and whether the cost comes from what is sent to the AI or what it writes back.</p>
+        <div class="legend" style="margin-bottom:10px;">
+            <span><i style="background:#4da3ff"></i>Sent to the AI (prompt, history, documents)</span>
+            <span><i style="background:var(--accent-green)"></i>Written by the AI (reply and thinking)</span>
+            <span><i style="background:#c58bff"></i>Images</span>
+        </div>
+        <div class="gb-table-wrap">
+        <table class="gb-table feat">
+            <tr><th>Feature</th><th class="num">Requests</th><th class="num">Cost</th><th class="num">Share</th>
+                <th class="num">Avg /<br>request</th><th class="num">Avg tokens<br>in / out</th>
+                <th class="num">Cached</th><th class="num">Without<br>optimisation</th><th class="num">Saved</th>{% if u.prev is defined %}<th class="num">vs {{ u.prev_label }}</th>{% endif %}<th>Cost from</th></tr>
+            {% for f in u.features %}
+            {% set c = f.cost if f.cost else 1 %}
+            <tr><td>{{ f.feature }}</td>
+                <td class="num">{{ f.calls if f.calls else '—' }}</td>
+                <td class="num">${{ '%.4f' % f.cost }}</td>
+                <td class="num">{{ '%.0f' % f.share }}%</td>
+                <td class="num">{{ ('$%.4f' % f.avg_cost) if f.calls else '—' }}</td>
+                <td class="num">{{ ('{:,} / {:,}'.format(f.avg_in, f.avg_out)) if f.calls else '—' }}</td>
+                <td class="num">{{ ('%.0f%%' % f.cached_pct) if f.calls else '—' }}</td>
+                <td class="num">${{ '%.4f' % f.baseline }}</td>
+                <td class="num {{ 'ok' if f.saved > 0.00005 else '' }}">{{ '-' if f.saved < -0.00005 else '' }}${{ '%.4f' % (f.saved|abs) }}</td>
+                {% if u.prev is defined %}<td class="num">{% if f.change is none %}<span class="chg">{{ 'new' if f.cost else '—' }}</span>{% else %}{{ chg(f.change, false, true) }}{% endif %}</td>{% endif %}
+                <td><div class="split" title="Sent ${{ '%.4f' % f.input_cost }} · Written ${{ '%.4f' % f.output_cost }} · Images ${{ '%.4f' % f.image_cost }}">
+                    <div class="in" style="width: {{ 100 * f.input_cost / c }}%"></div>
+                    <div class="out" style="width: {{ 100 * f.output_cost / c }}%"></div>
+                    <div class="img" style="width: {{ 100 * f.image_cost / c }}%"></div>
+                </div></td></tr>
+            {% endfor %}
+        </table>
+        </div>
+    </div>
+
+    <div class="gb-card">
+        <h2>Cost by day</h2>
+        <p class="hint">Days in UTC.</p>
+        <div class="gb-table-wrap">
+        <table class="gb-table">
+            <tr><th>Day</th><th class="num">Requests</th><th class="num">Images</th><th class="num">Without optimisation</th><th class="num">Actual cost</th><th class="num">Saved</th><th style="width:35%"></th></tr>
+            {% for d in u.daily|reverse %}
+            <tr><td>{{ d.day.strftime('%a %d %b %Y') }}</td><td class="num">{{ d.calls }}</td><td class="num">{{ d.images }}</td>
+                <td class="num">${{ '%.4f' % d.baseline }}</td><td class="num">${{ '%.4f' % d.cost }}</td>
+                <td class="num {{ 'ok' if d.saved > 0.00005 else '' }}">{{ '-' if d.saved < -0.00005 else '' }}${{ '%.4f' % (d.saved|abs) }}</td>
+                <td><div class="bar" style="width: {{ d.bar }}%"></div></td></tr>
+            {% endfor %}
+        </table>
+        </div>
+    </div>
+
+    {% if u.costliest %}
+    <div class="gb-card">
+        <h2>Most expensive requests</h2>
+        <p class="hint">The single requests that cost the most, with the start of what was asked, to show which kinds of prompts are expensive.</p>
+        <div class="gb-table-wrap">
+        <table class="gb-table">
+            <tr><th>Time (UTC)</th><th>Feature</th><th>Request</th><th class="num">Tokens in</th><th class="num">Tokens out</th><th class="num">Images</th><th class="num">Cost</th></tr>
+            {% for r in u.costliest %}
+            <tr><td class="num" style="text-align:left">{{ r.created_on.strftime(fmt) }}</td><td>{{ r.feature }}</td>
+                <td class="prompt">{{ r.prompt or '—' }}</td>
+                <td class="num">{{ '{:,}'.format(r.prompt_tokens) }}</td><td class="num">{{ '{:,}'.format(r.output_tokens) }}</td>
+                <td class="num">{{ r.images }}</td><td class="num">${{ '%.4f' % r.cost_usd }}</td></tr>
+            {% endfor %}
+        </table>
+        </div>
+    </div>
+    {% endif %}
+    {% endif %}
+
+    {% if u.months %}
+    <div class="gb-card">
+        <h2>Monthly summary</h2>
+        <p class="hint">A PDF of one calendar month: key figures compared with the month before, cost with and without optimisation, cost by feature and by day, and the most expensive requests.</p>
+        <form class="gb-form" method="get" action="/user/usage-review/monthly">
+            <select name="month">{% for m in u.months %}<option value="{{ m.key }}">{{ m.label }}</option>{% endfor %}</select>
+            <button type="submit"><i class="bi bi-download"></i> Download PDF</button>
+        </form>
+    </div>
+    {% endif %}
+    <p class="gb-muted" style="font-size:12px;">An estimate from the token counts Google returns with each reply and Google's published prices, as on the
+    <a href="/user/gemini-balance" style="color: var(--accent-green);">Gemini Balance</a> page. Requests made before feature tracking started are grouped
+    as "before feature tracking". "Without optimisation" assumes each reply would have been the same length; for requests made before
+    savings were tracked it counts the input actually sent, at the full price. Google Search fees after the free 5,000 searches a month are not included.</p>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+// Live figures: reload every minute while the page is open
+setTimeout(function () { window.location.reload(); }, 60000);
+</script>
+{% endblock %}

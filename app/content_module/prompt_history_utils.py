@@ -1,6 +1,7 @@
 from typing import Optional, Dict, Any, Tuple, List
 from content_module.content_responses import PromptHistoryResponse
 from service_utils.db_utils.pg_db import PostgresDB
+from service_utils.gemini_billing import usage_label
 import re
 import uuid
 from rag_module.rag import RagModule
@@ -333,17 +334,18 @@ def create_prompt_history_record(
 
     # Retrieve context for the draft prompt (not used here but could be logged or processed)
     rag = RagModule()
-    rag_result = rag.rag_entry_point(
-        query=prompt_data,
-        user_id=user_id,
-        context_override=context_override,
-        image_base_64=image_base_64,
-        prompt_session_id=prompt_session_id,
-        image_attachment_mode=image_attachment_mode,
-        category_id=category_id,
-        context=context,
-        seen_items=seen_items
-    )
+    with usage_label("Lot21 AI draft", prompt_data):
+        rag_result = rag.rag_entry_point(
+            query=prompt_data,
+            user_id=user_id,
+            context_override=context_override,
+            image_base_64=image_base_64,
+            prompt_session_id=prompt_session_id,
+            image_attachment_mode=image_attachment_mode,
+            category_id=category_id,
+            context=context,
+            seen_items=seen_items
+        )
     
     # Extract text response from the result dictionary
     ai_response = rag_result.get("text", "") if isinstance(rag_result, dict) else str(rag_result)
@@ -442,19 +444,20 @@ def add_draft_to_prompt_history(
     seen_items = _get_seen_project_names(db, content_id)
 
     rag = RagModule()
-    rag_result = rag.rag_entry_point(
-        query=prompt_text,
-        user_id=user_id,
-        context_override=context_override,
-        image_base_64=image_base_64,
-        image_attachment_mode=image_attachment_mode,
-        category_id=category_id,
-        context=context,
-        rejected_feedback=rejected_feedback,
-        sub_category=sub_category,
-        conversation_history=conversation_history,
-        seen_items=seen_items
-    )
+    with usage_label("Lot21 AI follow-up", prompt_text):
+        rag_result = rag.rag_entry_point(
+            query=prompt_text,
+            user_id=user_id,
+            context_override=context_override,
+            image_base_64=image_base_64,
+            image_attachment_mode=image_attachment_mode,
+            category_id=category_id,
+            context=context,
+            rejected_feedback=rejected_feedback,
+            sub_category=sub_category,
+            conversation_history=conversation_history,
+            seen_items=seen_items
+        )
 
     # Extract text response from the result dictionary
     ai_response = rag_result.get("text", "") if isinstance(rag_result, dict) else str(rag_result)

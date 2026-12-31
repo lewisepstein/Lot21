@@ -199,6 +199,51 @@ async def gemini_balance_page(
     return templates.TemplateResponse(request=request, name="gemini_balance.htm", context={"g": info})
 
 
+@router.get("/usage-review", response_class=HTMLResponse)
+@require_session_auth(redirect_url="/")
+async def usage_review_page(
+    request: Request,
+    period: str = "30",
+    session_token: Optional[str] = Cookie(default=None),
+    authenticated_user: Optional[Dict] = None
+):
+    """Where the Gemini credit goes: by feature, by day, costliest requests. Live on every visit."""
+    from starlette.concurrency import run_in_threadpool
+    from service_utils.gemini_billing import PERIODS, usage_review
+    try:
+        info = await run_in_threadpool(usage_review, period)
+    except Exception as e:
+        logger.error(f"Could not load usage review: {e}", exc_info=True)
+        info = {"error": "Could not load the usage review. Has the database update (alembic upgrade) been run?",
+                "period": period if period in PERIODS else "30", "periods": PERIODS}
+    return templates.TemplateResponse(request=request, name="usage_review.htm", context={"u": info})
+
+
+@router.get("/usage-review/monthly")
+@require_session_auth(redirect_url="/")
+async def usage_review_monthly_pdf(
+    request: Request,
+    month: str = "",
+    session_token: Optional[str] = Cookie(default=None),
+    authenticated_user: Optional[Dict] = None
+):
+    """Download one month's usage summary (YYYY-MM) as a PDF."""
+    from fastapi.responses import Response
+    from starlette.concurrency import run_in_threadpool
+    from service_utils.usage_report import monthly_summary_pdf
+    if not re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", month) or month > datetime.now(timezone.utc).strftime("%Y-%m"):
+        raise HTTPException(status_code=422, detail="Choose a month up to this one, as YYYY-MM.")
+    try:
+        pdf = await run_in_threadpool(monthly_summary_pdf, month)
+    except Exception as e:
+        logger.error(f"Could not build monthly usage summary: {e}", exc_info=True)
+        raise HTTPException(status_code=503, detail="Could not build the summary. Has the database update (alembic upgrade) been run?")
+    return Response(
+        content=pdf, media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="Lottie_usage_summary_{month}.pdf"'},
+    )
+
+
 class GeminiBalanceIn(BaseModel):
     balance_usd: Decimal = Field(ge=0, le=1_000_000, decimal_places=2)
 

@@ -86,7 +86,7 @@ def test_free_form_system_prompt_includes_standing_instructions(monkeypatch):
 
     seen = {}
 
-    def fake_generate(content, generation_config, system_instruction=None):
+    def fake_generate(content, generation_config, system_instruction=None, **_):
         seen["system"] = system_instruction
         return types.SimpleNamespace(text="ok")
 

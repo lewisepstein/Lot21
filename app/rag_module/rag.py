@@ -9,7 +9,7 @@ from functools import lru_cache
 import requests
 from dotenv import load_dotenv
 from google import genai
-from service_utils.gemini_billing import track_usage
+from service_utils.gemini_billing import in_context, labelled, track_usage
 from google.genai import types
 from service_utils.ai_models import (
     IMAGE_MODEL_ID,
@@ -835,6 +835,7 @@ class RagModule:
 
         return cls._URL_RE.sub(swap, text or "")
 
+    @labelled("Lot21 AI web search")
     def _fetch_live_web_data(self, query):
         return fetch_live_web_data(self.search_client, self.text_model_id, query)
 
@@ -897,7 +898,7 @@ class RagModule:
         )
         if research_topic:
             try:
-                future = self.executor.submit(self._fetch_live_web_data, research_topic)
+                future = self.executor.submit(in_context(self._fetch_live_web_data), research_topic)
                 live_facts, web_sources = future.result(timeout=WEB_SEARCH_TIMEOUT_SEC)
                 if live_facts:
                     sources.extend(web_sources)
@@ -1251,7 +1252,7 @@ class RagModule:
 
         resp = None
         try:
-            future = self.executor.submit(self._generate_text_content, prompt)
+            future = self.executor.submit(in_context(self._generate_text_content), prompt)
             resp = future.result(timeout=TEXT_MODEL_TIMEOUT_SEC)
             print("Text generation completed successfully")
         except Exception as e:
@@ -1265,7 +1266,7 @@ class RagModule:
             )
             try:
                 future = self.executor.submit(
-                    self._generate_fallback_text_content, prompt
+                    in_context(self._generate_fallback_text_content), prompt
                 )
                 resp = future.result(timeout=TEXT_MODEL_TIMEOUT_SEC)
                 telemetry.mark("llm_fallback_model")
@@ -1341,6 +1342,7 @@ class RagModule:
             _raise_if_image_limit(e)
             return None
 
+    @labelled("Lot21 AI image")
     def generate_visual(
         self,
         prompt,
@@ -1468,7 +1470,7 @@ class RagModule:
         if image_attachment_mode == "image_and_text":
             futures = {
                 "text": self.executor.submit(
-                    self.generate_content,
+                    in_context(self.generate_content),
                     query=query,
                     category_id=category_id,
                     subpage=subpage,
@@ -1480,7 +1482,7 @@ class RagModule:
                     seen_items=seen_items,
                 ),
                 "image": self.executor.submit(
-                    self.generate_visual,
+                    in_context(self.generate_visual),
                     prompt=query,
                     context=context,
                     ref_images_b64=image_base_64,

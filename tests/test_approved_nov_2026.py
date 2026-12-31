@@ -28,7 +28,7 @@ def ff(monkeypatch):
     monkeypatch.setattr(fu, "image_client", object(), raising=False)
     monkeypatch.setattr(
         fu, "generate_with_model_fallback",
-        lambda content, generation_config, system_instruction=None: calls["text"].append(content)
+        lambda content, generation_config, system_instruction=None, **_: calls["text"].append(content)
         or types.SimpleNamespace(text="Some text."),
     )
     monkeypatch.setattr(
@@ -327,7 +327,7 @@ def test_lot21_ai_sources_follow_the_tick_box(monkeypatch):
 def _answering(fu, monkeypatch, answer):
     monkeypatch.setattr(
         fu, "generate_with_model_fallback",
-        lambda content, generation_config, system_instruction=None: types.SimpleNamespace(text=answer),
+        lambda content, generation_config, system_instruction=None, **_: types.SimpleNamespace(text=answer),
     )
 
 

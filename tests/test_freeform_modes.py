@@ -17,7 +17,7 @@ def ff(monkeypatch):
 
     calls = {"generate": [], "edit": [], "text": []}
 
-    def fake_text(content, generation_config, system_instruction=None):
+    def fake_text(content, generation_config, system_instruction=None, **_):
         calls["text"].append(content)
         return types.SimpleNamespace(text="Some text.")
 

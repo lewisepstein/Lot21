@@ -179,6 +179,12 @@
   "/user/update_page/{page_id}": [
     "PUT"
   ],
+  "/user/usage-review": [
+    "GET"
+  ],
+  "/user/usage-review/monthly": [
+    "GET"
+  ],
   "/user/wordpress/publish/{content_id}": [
     "POST"
   ],

@@ -26,3 +26,9 @@ class GeminiUsage(Base):
     image_tokens = Column(Integer, nullable=False, default=0)
     images = Column(Integer, nullable=False, default=0)
     cost_usd = Column(Numeric(12, 6), nullable=False)
+    # Which Lottie feature made the call, and the start of the user's request
+    feature = Column(String(60), nullable=True)
+    prompt = Column(String(200), nullable=True)
+    # Input tokens the call would have used without Lottie's cost optimisations
+    # (NULL = same as prompt_tokens; 0 for a cache fee, which would not exist)
+    baseline_prompt_tokens = Column(Integer, nullable=True)
