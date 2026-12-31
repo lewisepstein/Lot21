@@ -114,11 +114,16 @@ def _as_part(item):
 CACHE_TTL_SECONDS = 900
 # ~4,096 tokens (Google's cache minimum) at Gemini's ~6 characters per token
 CACHE_MIN_CHARS = 30000
+# Relative to the input price (Gemini 3.8 Flash, same ratios before and after the
+# 2027 price rise): reading the cache, and writing it plus storage for the TTL
+CACHED_RATE = 0.1
+CACHE_CREATE_RATE = 1 + CACHE_TTL_SECONDS / 3600 * 0.50 / 0.75
 
 
-def _chat_cache(system_instruction, prefix):
+def _chat_cache(system_instruction, prefix, create=True):
     """Name of a live Gemini cache holding system_instruction + prefix, created if
-    needed. None on any failure: the caller then sends the request normally."""
+    needed (and create is set). None otherwise or on any failure: the caller then
+    sends the request normally."""
     key = hashlib.sha256(f"{FREEFORM_MODEL_ID}\n{system_instruction}\n{prefix}".encode()).hexdigest()[:64]
     try:
         # ponytail: one list call a turn; keep names in a shared table if latency matters
@@ -126,6 +131,8 @@ def _chat_cache(system_instruction, prefix):
         for cache in text_client.caches.list():
             if cache.display_name == key and cache.expire_time and cache.expire_time > soon:
                 return cache.name
+        if not create:
+            return None
         cache = text_client.caches.create(
             model=FREEFORM_MODEL_ID,
             config=types.CreateCachedContentConfig(
@@ -144,13 +151,15 @@ def _chat_cache(system_instruction, prefix):
 
 
 def generate_with_model_fallback(content, generation_config, system_instruction=None, cache_prefix=None,
-                                 fallback_text=None):
+                                 fallback_text=None, cache_turns=1):
     """
     Generate on the primary freeform model; silently retry once on the backup
     model if the primary fails or returns an empty/blocked response.
     With cache_prefix (the start of the prompt text), that start and the system
     instruction are read from a Gemini cache; the model sees the same text. If the
     cache cannot be used, fallback_text (the previous setup's prompt) is sent instead.
+    The cache is only used when it costs less than fallback_text sent in full;
+    a new one also has to repay its creation over the cache_turns turns left.
     """
     contents = [_as_part(c) for c in content] if isinstance(content, list) else content
     config = types.GenerateContentConfig(
@@ -158,7 +167,13 @@ def generate_with_model_fallback(content, generation_config, system_instruction=
     )
     text = content[0] if isinstance(content, list) else content
     if cache_prefix and isinstance(text, str) and text.startswith(cache_prefix + "\n\n"):
-        cache_name = _chat_cache(system_instruction, cache_prefix)
+        system_chars = len(system_instruction or "")
+        cached = system_chars + len(cache_prefix)
+        cost = CACHED_RATE * cached + len(text) - len(cache_prefix) - 2
+        old = system_chars + len(fallback_text) if fallback_text is not None else float("inf")
+        # ponytail: assumes the remaining turns come before the cache expires
+        create = cost + CACHE_CREATE_RATE * cached / cache_turns < old
+        cache_name = _chat_cache(system_instruction, cache_prefix, create) if cost < old else None
         if cache_name:
             rest = text[len(cache_prefix) + 2 :]
             try:
@@ -2645,6 +2660,7 @@ def generate_ai_response(
         # Build conversation history for context (filter out base64 image data to avoid token overflow)
         conversation_parts = []
         cache_prefix = None
+        cache_turns = 1
         extra_chars = extra_parts = 0
         total_history_chars = 0
         MAX_HISTORY_CHARS = 500000  # ~125K tokens safety limit for history
@@ -2706,6 +2722,8 @@ def generate_ai_response(
                 # ones are extra input, counted for the Usage Review's saving
                 extra_parts = len(window) - 10
                 extra_chars = sum(len(p) + 2 for p in conversation_parts[:extra_parts])
+                # Turns left (a message and its reply each) before the window moves on
+                cache_turns = max(1, (start + 19 - len(chat_history)) // 2 + 1)
 
         # Process attachments to add context
         attachment_context = ""
@@ -2883,6 +2901,7 @@ Write naturally with proper paragraphs, line breaks, and use bullet/numbered lis
                     system_instruction=system_instruction,
                     cache_prefix=cache_prefix,
                     fallback_text=plain_prompt,
+                    cache_turns=cache_turns,
                 )
             else:
                 # Standard text-only generation
@@ -2897,6 +2916,7 @@ Write naturally with proper paragraphs, line breaks, and use bullet/numbered lis
                     system_instruction=system_instruction,
                     cache_prefix=cache_prefix,
                     fallback_text=plain_prompt,
+                    cache_turns=cache_turns,
                 )
 
         ai_response = _response_text_or_empty(response)

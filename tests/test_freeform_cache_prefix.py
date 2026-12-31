@@ -18,7 +18,7 @@ def ff(monkeypatch):
     from service_utils import gemini_billing as gb
     shares = []
 
-    def fake(content, generation_config, system_instruction=None, cache_prefix=None, fallback_text=None):
+    def fake(content, generation_config, system_instruction=None, cache_prefix=None, fallback_text=None, **_):
         shares.append(gb._baseline_share.get())
         calls.append((system_instruction, content, cache_prefix))
         fu.fallbacks.append(fallback_text)
@@ -295,3 +295,53 @@ def test_failed_cached_request_falls_back_to_plain(wrapper):
     fu, _ = wrapper(client)
     fu.generate_with_model_fallback(PREFIX + "\n\n" + REST, {}, "SYS", cache_prefix=PREFIX, fallback_text=REST)
     assert client.sent[-1][0] == REST
+
+
+# --- only when it is cheaper than the previous setup ---------------------------
+
+DOC = "User: " + "report " * 6000  # a long document pasted at the start
+SMALL = "Assistant: short answer"
+
+
+def test_cache_not_made_when_the_old_request_was_much_smaller(wrapper):
+    # Pasted report already outside the old last 10: caching it would cost more
+    client = FakeClient()
+    fu, costs = wrapper(client)
+    full = DOC + "\n\n" + REST
+    fu.generate_with_model_fallback(full, {}, "SYS", cache_prefix=DOC, fallback_text=SMALL, cache_turns=5)
+    assert not client.created and not costs
+    assert client.sent[0][0] == SMALL  # the previous setup's request, unchanged
+
+
+def test_cache_made_when_the_old_request_sent_the_same_text(wrapper):
+    client = FakeClient()
+    fu, costs = wrapper(client)
+    full = DOC + "\n\n" + REST
+    fu.generate_with_model_fallback(full, {}, "SYS", cache_prefix=DOC, fallback_text=full, cache_turns=5)
+    assert client.created and client.sent[0][1].cached_content == "cachedContents/new"
+
+
+def test_last_turn_reuses_a_live_cache_but_does_not_make_one(wrapper):
+    # Reading is cheaper than the old request, a new cache for one turn is not
+    client = FakeClient()
+    fu, _ = wrapper(client)
+    full = DOC + "\n\n" + REST
+    fu.generate_with_model_fallback(full, {}, "SYS", cache_prefix=DOC, fallback_text=full, cache_turns=1)
+    assert not client.created and client.sent[0][0] == full
+    client.existing = [types.SimpleNamespace(
+        name="cachedContents/old", display_name=hashlib.sha256(
+            f"{fu.FREEFORM_MODEL_ID}\nSYS\n{DOC}".encode()).hexdigest()[:64],
+        expire_time=datetime.now(timezone.utc) + timedelta(minutes=10),
+    )]
+    fu.generate_with_model_fallback(full, {}, "SYS", cache_prefix=DOC, fallback_text=full, cache_turns=1)
+    assert client.sent[1][1].cached_content == "cachedContents/old"
+
+
+@pytest.mark.parametrize("n,turns", [(11, 5), (13, 4), (19, 1), (21, 5), (29, 1)])
+def test_turns_left_before_the_window_moves(ff, monkeypatch, n, turns):
+    fu, calls, _ = ff
+    seen = []
+    monkeypatch.setattr(fu, "generate_with_model_fallback",
+                        lambda *a, cache_turns=1, **k: (seen.append(cache_turns), types.SimpleNamespace(text="ok"))[1])
+    fu.generate_ai_response("next", chat(n, LONG), mode="text")
+    assert seen == [turns]
